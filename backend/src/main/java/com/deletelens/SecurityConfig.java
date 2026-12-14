@@ -106,6 +106,11 @@ class SecurityConfig {
       .build();
   }
 
+  @GetMapping("/workspaces/{slug}")
+  org.springframework.web.servlet.ModelAndView workspacePage() {
+    return new org.springframework.web.servlet.ModelAndView("forward:/index.html");
+  }
+
   @GetMapping("/session/token")
   Map<String, String> token(CsrfToken csrf) {
     return Map.of("token", csrf.getToken());

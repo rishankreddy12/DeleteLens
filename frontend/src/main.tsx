@@ -39,6 +39,8 @@ import {
   cloud,
   fail,
   useNotice,
+  workspaceUrl,
+  resolveWorkspace,
   type Workspace,
   type Row,
   type Table,
@@ -975,12 +977,33 @@ function App() {
   } = useData<Workspace[]>("/workspaces");
 
   const [leaving, leave] = useState(false);
-  const [w, enter] = useState<Workspace>(),
-    [newWs, set] = useState(false),
+  const [address, setAddress] = useState(() => new URL(location.href));
+  const workspacePath = address.pathname.startsWith("/workspaces/");
+  const selected = resolveWorkspace(address, data);
+  const w = selected?.locked ? undefined : selected;
+  const [newWs, set] = useState(false),
     [locked, lock] = useState<Workspace>(),
     [filter, search] = useState(""),
     [dark, theme] = useState(localStorage.theme !== "light");
   const { message, show } = useNotice();
+  useEffect(() => {
+    const restore = () => {
+      setAddress(new URL(location.href));
+      set(false);
+      lock(undefined);
+      manage(false);
+      share(undefined);
+      goTo("");
+      show("");
+    };
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, [show]);
+  function navigate(path: string) {
+    if (location.pathname + location.search === path) return;
+    history.pushState(null, "", path);
+    setAddress(new URL(location.href));
+  }
   useEffect(() => {
     if (cloud) return;
     const lock = () => {
@@ -1004,7 +1027,7 @@ function App() {
     };
   }, []);
   const home = () => {
-    enter(undefined);
+    navigate("/");
     goTo("");
     refetch();
     show("");
@@ -1040,7 +1063,12 @@ function App() {
     }
     set(false);
     lock(undefined);
-    enter(ws);
+    if (newWs)
+      client.setQueryData<Workspace[]>(["/workspaces"], (old) => [
+        ws,
+        ...(old ?? []).filter((x) => x.id !== ws.id),
+      ]);
+    navigate(workspaceUrl(ws, data));
     show("");
   };
   return (
@@ -1100,6 +1128,22 @@ function App() {
         />
       ) : (
         <main className="home">
+          {workspacePath && !error && !isFetching && (
+            <div className="guidePrompt" role="status">
+              {selected?.locked ? (
+                <>
+                  Unlock this workspace to continue.
+                  <button onClick={() => open(selected)}>Unlock</button>
+                </>
+              ) : (
+                <>
+                  This link doesn’t match a single workspace in your account.
+                  Choose a workspace below.
+                </>
+              )}
+              <button onClick={home}>All workspaces</button>
+            </div>
+          )}
           {destination && (
             <div className="guidePrompt" role="status">
               Choose a workspace for {destination.replace("-", " ")}.

@@ -25,6 +25,59 @@ import {
   UserRound,
 } from "lucide-react";
 import { cloud } from "./model";
+
+const trails = [
+  "M-50 220 H176 Q204 220 204 248 V350 Q204 378 232 378 H510",
+  "M-50 610 H320 Q348 610 348 638 V742 Q348 770 376 770 H760",
+  "M1490 166 H1170 Q1142 166 1142 194 V300 Q1142 328 1114 328 H920",
+  "M1490 678 H1300 Q1272 678 1272 650 V528 Q1272 500 1244 500 H890",
+];
+function AmbientBackground() {
+  return (
+    <div className="ambientBackground" aria-hidden="true">
+      <svg
+        viewBox="0 0 1440 900"
+        preserveAspectRatio="xMidYMid slice"
+        fill="none"
+      >
+        {trails.map((path, index) => (
+          <g key={path}>
+            <path d={path} stroke="currentColor" strokeOpacity=".32" />
+            <path
+              className="ambientPulse"
+              d={path}
+              pathLength="100"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeDasharray="4 96"
+              style={{ animationDelay: -index * 3 + "s" }}
+            />
+          </g>
+        ))}
+        {[
+          [176, 220],
+          [204, 350],
+          [348, 638],
+          [376, 770],
+          [1170, 166],
+          [1142, 300],
+          [1272, 650],
+          [1244, 500],
+        ].map(([x, y]) => (
+          <circle
+            key={x}
+            cx={x}
+            cy={y}
+            r="4"
+            fill="currentColor"
+            fillOpacity=".65"
+          />
+        ))}
+      </svg>
+    </div>
+  );
+}
 export function SiteHeader({
   home,
   workspace,
@@ -43,46 +96,49 @@ export function SiteHeader({
     </>
   );
   return (
-    <header className="siteHeader">
-      {home ? (
-        <button onClick={home} className="brand" aria-label="DeleteLens">
-          {logo}
-        </button>
-      ) : (
-        <a href="/" className="brand" aria-label="DeleteLens">
-          {logo}
-        </a>
-      )}
-      {home && (
-        <nav className="crumbs" aria-label="Workspace navigation">
-          {workspace && (
-            <>
-              <button onClick={home}>Workspaces</button>
-              <ChevronRight aria-hidden="true" />
-            </>
-          )}
-          <span
-            className="workspaceTitle"
-            aria-current="page"
-            title={workspace}
+    <>
+      <AmbientBackground />
+      <header className="siteHeader">
+        {home ? (
+          <button onClick={home} className="brand" aria-label="DeleteLens">
+            {logo}
+          </button>
+        ) : (
+          <a href="/" className="brand" aria-label="DeleteLens">
+            {logo}
+          </a>
+        )}
+        {home && (
+          <nav className="crumbs" aria-label="Workspace navigation">
+            {workspace && (
+              <>
+                <button onClick={home}>Workspaces</button>
+                <ChevronRight aria-hidden="true" />
+              </>
+            )}
+            <span
+              className="workspaceTitle"
+              aria-current="page"
+              title={workspace}
+            >
+              {workspace || "Workspaces"}
+            </span>
+          </nav>
+        )}
+        <div className="siteActions">
+          <a
+            className="guideLink"
+            href="#/how-to-use"
+            title="How to use"
+            aria-label="How to use"
           >
-            {workspace || "Workspaces"}
-          </span>
-        </nav>
-      )}
-      <div className="siteActions">
-        <a
-          className="guideLink"
-          href="#/how-to-use"
-          title="How to use"
-          aria-label="How to use"
-        >
-          <BookOpen aria-hidden="true" />
-          <span>How to use</span>
-        </a>
-        {children}
-      </div>
-    </header>
+            <BookOpen aria-hidden="true" />
+            <span>How to use</span>
+          </a>
+          {children}
+        </div>
+      </header>
+    </>
   );
 }
 

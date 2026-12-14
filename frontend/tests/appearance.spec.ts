@@ -13,11 +13,11 @@ test("workspace artwork and navigation adapt to theme, motion and narrow screens
   };
   await page.route("**/*", (route) => {
     const p = new URL(route.request().url()).pathname;
-    if (p === "/" || p.startsWith("/assets/"))
+    if (p === "/" || p.startsWith("/workspaces/") || p.startsWith("/assets/"))
       return route.fulfill({
         path: join(
           "dist-cloud",
-          p === "/" ? "index.html" : "assets/" + basename(p),
+          p.startsWith("/assets/") ? "assets/" + basename(p) : "index.html",
         ),
       });
     if (p === "/api/session")
@@ -113,6 +113,11 @@ test("workspace artwork and navigation adapt to theme, motion and narrow screens
   );
   await expect(page.locator(".app")).toHaveClass(/dark/);
   await capture("dark", 1200);
+  await expect(page.locator(".ambientBackground")).toHaveCSS("opacity", "0.3");
+  await expect(page.locator(".ambientPulse").first()).toHaveCSS(
+    "animation-name",
+    "ambientFlow",
+  );
   await page.getByLabel("Toggle theme").click();
   await capture("light", 1200);
   await page.getByLabel("Toggle theme").click();
@@ -140,6 +145,19 @@ test("workspace artwork and navigation adapt to theme, motion and narrow screens
     "none",
   );
   await page.getByText("Campus Impact Lab").click();
+  await expect(page).toHaveURL(/\/workspaces\/campus-impact-lab$/);
+  await page.reload();
+  await expect(page.locator(".ambientPulse").first()).toHaveCSS(
+    "animation-name",
+    "none",
+  );
+  await expect(page.getByRole("banner")).toContainText("Campus Impact Lab");
+  await page.goBack();
+  await expect(
+    page.getByRole("heading", { name: "Workspaces", exact: true }),
+  ).toBeVisible();
+  await page.goForward();
+  await expect(page.getByRole("banner")).toContainText("Campus Impact Lab");
   await page.getByLabel("Select row 1").click();
   await capture("studio", 1280);
   await capture("phone", 375);
@@ -156,6 +174,7 @@ test("workspace artwork and navigation adapt to theme, motion and narrow screens
     .getByRole("banner")
     .getByRole("button", { name: "Workspaces" })
     .click();
+  await expect(page).toHaveURL(/\/$/);
   await expect(
     page.getByRole("heading", { name: "Workspaces", exact: true }),
   ).toBeVisible();

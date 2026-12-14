@@ -13,6 +13,10 @@
     {
       "source": "/api/:path*",
       "destination": "/api/index?route=:path*"
+    },
+    {
+      "source": "/workspaces/:slug",
+      "destination": "/index.html"
     }
   ],
   "headers": [

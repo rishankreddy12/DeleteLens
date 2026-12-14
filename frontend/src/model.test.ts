@@ -1,5 +1,32 @@
 import { expect, it } from "vitest";
-import { paths, label, displayDate, displayCell } from "./model";
+import {
+  paths,
+  label,
+  displayDate,
+  displayCell,
+  workspaceSlug,
+  workspaceUrl,
+  resolveWorkspace,
+  type Workspace,
+} from "./model";
+it("formats workspace names and resolves only unambiguous account links", () => {
+  const a: Workspace = {
+    id: "1",
+    name: " Campus   Impact LAB! ",
+    mode: "SANDBOX",
+    created: "",
+  };
+  const b = { ...a, id: "2", name: "campus-impact-lab" };
+  const url = (path: string) => new URL(path, "https://example.com");
+  expect(workspaceUrl(a, [a])).toBe("/workspaces/campus-impact-lab");
+  expect(workspaceSlug("Résumé / 文書")).toBe("résumé-文書");
+  expect(workspaceSlug("...")).toBe("workspace");
+  expect(resolveWorkspace(url(workspaceUrl(a, [a])), [a, b])).toBeUndefined();
+  const link = url(workspaceUrl(b, [a, b]));
+  expect(resolveWorkspace(link, [a, b])).toBe(b);
+  expect(resolveWorkspace(link, [a])).toBeUndefined();
+  expect(resolveWorkspace(url("/workspaces/%FF"), [a])).toBeUndefined();
+});
 it("uses padded local dates and preserves database times and non-date values", () => {
   expect(displayDate("2026-02-03T17:15:00")).toBe("03/02/2026");
   expect(displayDate("2026-02-03T17:15:00", true)).toMatch(/^03\/02\/2026, .+/);

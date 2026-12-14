@@ -28,6 +28,42 @@ export type Workspace = {
   db?: string;
   created: string;
 };
+export function workspaceSlug(name: string) {
+  return (
+    name
+      .normalize("NFC")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{M}\p{N}]+/gu, "-")
+      .replace(/^-|-$/g, "") || "workspace"
+  );
+}
+export function workspaceUrl(workspace: Workspace, list: Workspace[]) {
+  const slug = workspaceSlug(workspace.name);
+  const duplicate = list.some(
+    (item) => item.id !== workspace.id && workspaceSlug(item.name) === slug,
+  );
+  return (
+    "/workspaces/" +
+    encodeURIComponent(slug) +
+    (duplicate ? "?id=" + encodeURIComponent(workspace.id) : "")
+  );
+}
+export function resolveWorkspace(url: URL, list: Workspace[]) {
+  const segment = url.pathname.match(/^\/workspaces\/([^/]+)\/?$/)?.[1];
+  if (!segment) return undefined;
+  let slug: string;
+  try {
+    slug = decodeURIComponent(segment);
+  } catch {
+    return undefined;
+  }
+  const id = url.searchParams.get("id");
+  const matches = list.filter(
+    (item) =>
+      workspaceSlug(item.name) === slug && (id === null || item.id === id),
+  );
+  return matches.length === 1 ? matches[0] : undefined;
+}
 export type Table = {
   id: string;
   name: string;

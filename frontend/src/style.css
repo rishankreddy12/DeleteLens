@@ -1041,6 +1041,7 @@ header button[aria-label="Toggle theme"] {
 
 /* Shared surface and reflection colors for both themes */
 .app {
+  isolation: isolate;
   --bg: #eff5fa;
   --paper: #fff;
   --ink: #102b40;
@@ -1061,6 +1062,53 @@ header button[aria-label="Toggle theme"] {
     radial-gradient(ellipse 58% 540px at 4% 0, var(--aura), transparent),
     radial-gradient(ellipse 62% 690px at 98% 12%, var(--sky), transparent),
     var(--bg);
+}
+.ambientBackground {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  opacity: 0.3;
+  pointer-events: none;
+  color: #367e86;
+}
+.dark .ambientBackground {
+  color: #a4b3c7;
+}
+.ambientBackground svg {
+  width: 100%;
+  height: 100%;
+}
+.ambientBackground::before {
+  content: "";
+  position: absolute;
+  inset: -12%;
+  background:
+    radial-gradient(ellipse 32% 42% at 18% 22%, currentColor, transparent 95%),
+    radial-gradient(ellipse 36% 38% at 79% 77%, currentColor, transparent 95%),
+    radial-gradient(circle, currentColor 1px, transparent 1.4px) 0 0/28px 28px;
+  opacity: 0.22;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ambientBackground::before {
+    animation: ambientDrift 22s ease-in-out infinite alternate;
+  }
+  .ambientPulse {
+    animation: ambientFlow 12s linear infinite;
+  }
+  @keyframes ambientFlow {
+    to {
+      stroke-dashoffset: -100;
+    }
+  }
+  @keyframes ambientDrift {
+    from {
+      transform: translate(-6%, -4%);
+    }
+    to {
+      transform: translate(6%, 4%);
+    }
+  }
 }
 .app.dark {
   --bg: #080808;
