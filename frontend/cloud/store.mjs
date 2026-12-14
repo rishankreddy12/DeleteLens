@@ -115,6 +115,12 @@ export function initialize() {
  create table if not exists dl_private.auth_limits(
    bucket text primary key,attempts integer not null,expires timestamptz not null);
  create index if not exists dl_limit_expiry on dl_private.auth_limits(expires);
+ create table if not exists dl_private.email_codes(
+   recipient text not null, purpose text not null check(purpose in ('signup','reset')),
+   account uuid references dl_private.accounts on delete cascade,
+   nonce uuid not null, proof text not null, attempts int not null default 0,
+   expires timestamptz not null, primary key(recipient,purpose));
+ create index if not exists dl_email_expiry on dl_private.email_codes(expires);
  create table if not exists dl_private.workspaces(id uuid primary key,name text not null,mode text not null check(mode in ('SANDBOX','CONNECTED')),source text,created timestamptz not null default now());
  alter table dl_private.workspaces add column if not exists account_id uuid references dl_private.accounts(id);
  create index if not exists dl_workspace_account on dl_private.workspaces(account_id,created desc);

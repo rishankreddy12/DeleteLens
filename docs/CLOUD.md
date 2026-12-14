@@ -6,7 +6,19 @@ The [production app](https://deletelens.vercel.app) uses the [DeleteLens project
 
 Use Vercel Standard Protection for generated deployment and preview URLs. The production domain allows public registration. DeleteLens checks the account session and workspace ownership on the server. Keep older releases that lack account authentication off the production domain. Before rolling back across the account migration, restore Vercel protection for all deployments.
 
-New passwords must contain 5–20 Unicode code points. Existing longer passphrases still work at login. Passwords use scrypt with an independent salt per account. Session cookies expire after 12 hours. Sign out to revoke the current session. Email addresses are login identifiers. Email verification and self-service password resets are not configured.
+New passwords must contain 5–20 Unicode code points. Existing longer passphrases still work at login. Passwords use scrypt with an independent salt per account. Session cookies expire after 12 hours. Sign out to revoke the current session.
+
+## Email verification and recovery
+
+Before deploying the email verification release, configure a [verified sending domain](https://resend.com/domains) and a sending-only key for the [Resend email API](https://resend.com/docs/api-reference/emails/send-email). In Vercel, set the production server variables `RESEND_API_KEY` and `DL_EMAIL_FROM` (sender address on that domain). Never add a Vite prefix or put credentials in Git. Deploy the new source after configuring both variables. Missing configuration prevents new registrations and password resets. Existing users can still log in.
+
+Test signup and Forgot password with an inbox you control. A successful code request acknowledges the request before the account lookup. It does not guarantee delivery. Check the provider delivery status and Vercel logs for failures. Do not log codes, request bodies or email addresses. Key rotation invalidates outstanding codes.
+
+Codes expire after ten minutes, allow five attempts and work once for the requested email and purpose. Resending replaces the previous code. A successful password reset ends all sessions and requires a new login. See [OWASP password recovery guidance](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html).
+
+## Rate limits
+
+Cloud API requests share PostgreSQL counters across function instances. Each minute allows 480 reads and 90 writes per client IP and 360 reads and 60 writes per authenticated account. Authentication has additional limits. Code requests allow one per minute and four per 15 minutes per address, and 15 per 15 minutes per IP. Throttled requests return HTTP 429 and a Retry-After header. The local Windows server uses separate, process-wide read and write counters for its single owner.
 
 Workspaces created before the migration have no account and stay inaccessible until imported. Open [the one-time import page](https://deletelens.vercel.app/?claim=1), create an account or log in, confirm the destination email and enter the code from the private local file `.local/DeleteLens-claim.txt`. Do not commit or share this file. The account that imports these workspaces also receives access to configured read-only sources. Other users can create isolated workspaces. Each account can create up to 50 workspaces.
 

@@ -1922,6 +1922,47 @@ tbody tr:last-child td {
 .accountPage form {
   gap: 20px;
 }
+.accountPage form:has(.codeTools) {
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.accountPage .codeNotice {
+  padding: 12px 15px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  border-radius: 12px;
+  color: var(--sub);
+}
+.codeTools {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.accountPage .codeTools button,
+.accountPage .forgotLink {
+  border: none;
+  background: transparent;
+  color: var(--ink);
+  padding: 4px 0;
+  font-size: 14px;
+}
+.accountPage .forgotLink {
+  justify-self: end;
+  margin-top: -10px;
+}
+.accountPage .codeTools button:hover:enabled,
+.accountPage .forgotLink:hover:enabled {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.accountPage input[autocomplete="one-time-code"] {
+  letter-spacing: 0.25em;
+  font-variant-numeric: tabular-nums;
+}
+.accountPage input[autocomplete="one-time-code"]::placeholder {
+  letter-spacing: normal;
+}
 .accountPage h1 {
   line-height: 1.15;
   margin-bottom: 12px;

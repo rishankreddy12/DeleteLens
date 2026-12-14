@@ -1,11 +1,14 @@
 import {
   randomBytes,
+  randomInt,
+  createHmac,
   randomUUID,
   createHash,
   scrypt,
   timingSafeEqual,
 } from "node:crypto";
 import { promisify } from "node:util";
+import { waitUntil } from "@vercel/functions";
 import { db, initialize, readers, transaction, removeOwned } from "./store.mjs";
 import { check } from "./schema.mjs";
 
@@ -55,6 +58,113 @@ async function throttle(key, max, seconds = 900) {
     );
 }
 
+function emailAddress(raw) {
+  check(
+    typeof raw === "string" &&
+      raw.length <= 254 &&
+      /^[^\s@\x00-\x1f<>,;]+@[^\s@\x00-\x1f<>,;]+\.[^\s@\x00-\x1f<>,;]+$/.test(
+        raw.trim(),
+      ),
+    "Enter a valid email address.",
+  );
+  return raw.trim().toLowerCase();
+}
+function codeProof(recipient, purpose, nonce, code) {
+  const secret = process.env.RESEND_API_KEY;
+  check(
+    secret && process.env.DL_EMAIL_FROM,
+    "Email delivery is unavailable.",
+    503,
+  );
+  return createHmac("sha256", secret)
+    .update(["DeleteLens-otp-v1", recipient, purpose, nonce, code].join(":"))
+    .digest("hex");
+}
+async function issueCode(email, purpose) {
+  const recipient = digest(email);
+  const {
+    rows: [user],
+  } = await db("select id from dl_private.accounts where email=$1", [email]);
+  if ((purpose === "reset") !== Boolean(user)) return;
+  const code = String(randomInt(1000000)).padStart(6, "0");
+  const nonce = randomUUID();
+  await db("delete from dl_private.email_codes where expires<=now()");
+  await db(
+    `insert into dl_private.email_codes(recipient,purpose,account,nonce,proof,expires)
+    values($1,$2,$3,$4,$5,now()+interval '10 minutes')
+    on conflict(recipient,purpose) do update set account=excluded.account,nonce=excluded.nonce,
+    proof=excluded.proof,expires=excluded.expires,attempts=0`,
+    [
+      recipient,
+      purpose,
+      user?.id ?? null,
+      nonce,
+      codeProof(recipient, purpose, nonce, code),
+    ],
+  );
+  const action =
+    purpose === "reset" ? "reset your password" : "verify your email";
+  try {
+    const response = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      signal: AbortSignal.timeout(10000),
+      headers: {
+        Authorization: "Bearer " + process.env.RESEND_API_KEY,
+        "Content-Type": "application/json",
+        "Idempotency-Key": nonce,
+      },
+      body: JSON.stringify({
+        from: process.env.DL_EMAIL_FROM,
+        to: [email],
+        subject: "DeleteLens · " + action,
+        text:
+          "Use " +
+          code +
+          " to " +
+          action +
+          " in DeleteLens. This code expires in 10 minutes. Never share it. If you did not request this, ignore this email.",
+      }),
+    });
+    if (!response.ok) throw Error("Delivery failed");
+  } catch {
+    await db(
+      "delete from dl_private.email_codes where recipient=$1 and purpose=$2 and nonce=$3",
+      [recipient, purpose, nonce],
+    );
+    throw Error("Delivery failed");
+  }
+}
+const invalidCode =
+  "This code is invalid or expired. Request a new code if needed.";
+async function verifyCode(email, purpose, code) {
+  check(typeof code === "string" && /^\d{6}$/.test(code), invalidCode);
+  const recipient = digest(email);
+  // Failed attempts must persist even if the later account transaction rolls back.
+  const {
+    rows: [row],
+  } = await db(
+    `update dl_private.email_codes set attempts=attempts+1
+    where recipient=$1 and purpose=$2 and expires>now() and attempts<5 returning nonce,proof,account`,
+    [recipient, purpose],
+  );
+  check(
+    row &&
+      timingSafeEqual(
+        Buffer.from(row.proof, "hex"),
+        Buffer.from(codeProof(recipient, purpose, row.nonce, code), "hex"),
+      ),
+    invalidCode,
+  );
+  return async (c) => {
+    const used = await c.query(
+      "delete from dl_private.email_codes where recipient=$1 and purpose=$2 and nonce=$3 and expires>now()",
+      [recipient, purpose, row.nonce],
+    );
+    check(used.rowCount === 1, invalidCode);
+    return row.account;
+  };
+}
+
 export async function authenticate(req, res, path) {
   await initialize();
   const token = (req.headers.cookie || "").match(
@@ -81,25 +191,83 @@ export async function authenticate(req, res, path) {
     cookie(res, "");
     return { authenticated: false };
   }
-  if (post && (path === "auth/signup" || path === "auth/login")) {
-    const signup = path === "auth/signup";
-    const { email: raw, password } = req.body ?? {};
+  if (post && path === "auth/code") {
+    const email = emailAddress(req.body?.email),
+      purpose = req.body?.purpose;
+    check(purpose === "signup" || purpose === "reset", "Invalid code request.");
     check(
-      typeof raw === "string" &&
-        raw.length <= 254 &&
-        /^[^\s@\x00]+@[^\s@\x00]+\.[^\s@\x00]+$/.test(raw.trim()),
-      "Enter a valid email address.",
+      process.env.RESEND_API_KEY && process.env.DL_EMAIL_FROM,
+      "Email delivery is unavailable.",
+      503,
     );
-    const email = raw.trim().toLowerCase();
+    await throttle("mail-ip:" + ip, 15);
+    await throttle("mail-delay:" + email, 1, 60);
+    await throttle("mail-address:" + email, 4);
+    // Acknowledge before looking up an account to avoid revealing membership.
+    waitUntil(
+      issueCode(email, purpose).catch(() =>
+        console.error("DeleteLens verification delivery failed"),
+      ),
+    );
+    return { accepted: true };
+  }
+  if (post && ["auth/signup", "auth/login", "auth/reset"].includes(path)) {
+    const signup = path === "auth/signup";
+    const reset = path === "auth/reset";
+    const { email: raw, password } = req.body ?? {};
+    const email = emailAddress(raw);
     // Keep verifying previously issued longer passphrases without truncating them.
     const length = typeof password === "string" ? [...password].length : 0;
     check(
-      length >= 5 && length <= (signup ? 20 : 256),
-      signup
+      length >= 5 && length <= (signup || reset ? 20 : 256),
+      signup || reset
         ? "Use 5–20 characters for your password."
         : "Enter a valid password.",
     );
     await throttle("ip:" + ip, 30);
+    if (signup || reset) {
+      await throttle("verification:" + email, 15);
+      const consume = await verifyCode(
+        email,
+        signup ? "signup" : "reset",
+        req.body.code,
+      );
+      const salt = random();
+      const encoded =
+        scheme +
+        "$" +
+        salt +
+        "$" +
+        (await hash(password, salt)).toString("base64url");
+      const next = random();
+      await transaction(null, true, async (c) => {
+        const accountId = await consume(c);
+        if (reset) {
+          const changed = await c.query(
+            "update dl_private.accounts set password_hash=$1 where id=$2 and email=$3",
+            [encoded, accountId, email],
+          );
+          check(changed.rowCount === 1, invalidCode);
+          await c.query("delete from dl_private.sessions where account=$1", [
+            accountId,
+          ]);
+          await c.query("delete from dl_private.auth_limits where bucket=$1", [
+            digest("login:" + email),
+          ]);
+        } else {
+          const id = randomUUID();
+          const added = await c.query(
+            "insert into dl_private.accounts(id,email,password_hash) values($1,$2,$3) on conflict do nothing",
+            [id, email, encoded],
+          );
+          check(added.rowCount === 1, invalidCode);
+          await startSession(c, id, tokenHash, next, email);
+        }
+      });
+      if (reset) return { reset: true };
+      cookie(res, next);
+      return { authenticated: true, email, readers: [] };
+    }
     await throttle("login:" + email, 10);
     const {
       rows: [record],
@@ -108,9 +276,9 @@ export async function authenticate(req, res, path) {
       [email],
     );
     const parts = record?.password_hash.split("$");
-    const salt = signup || !record ? random() : parts[4];
+    const salt = !record ? random() : parts[4];
     const key = await hash(password, salt);
-    if (!signup) {
+    {
       const valid = timingSafeEqual(
         key,
         record ? Buffer.from(parts[5], "base64url") : Buffer.alloc(64),
@@ -123,37 +291,33 @@ export async function authenticate(req, res, path) {
     }
     const next = random();
     await transaction(null, true, async (c) => {
-      const id = signup ? randomUUID() : record.id;
-      if (signup) {
-        const added = await c.query(
-          "insert into dl_private.accounts(id,email,password_hash) values($1,$2,$3) on conflict do nothing",
-          [id, email, scheme + "$" + salt + "$" + key.toString("base64url")],
-        );
-        check(
-          added.rowCount === 1,
-          "Unable to register this email. Try logging in.",
-          409,
-        );
-      }
-      await c.query(
-        "delete from dl_private.sessions where expires<=now() or token_hash=$1",
-        [tokenHash],
+      const current = await c.query(
+        "select id from dl_private.accounts where id=$1 and password_hash=$2 for update",
+        [record.id, record.password_hash],
       );
-      await c.query(
-        "delete from dl_private.auth_limits where expires<=now() or bucket=$1",
-        [digest("login:" + email)],
-      );
-      await c.query(
-        "insert into dl_private.sessions(token_hash,account,expires) values($1,$2,now()+$3::int * interval '1 second')",
-        [digest(next), id, lifetime],
-      );
+      check(current.rowCount === 1, "Log in again.", 401);
+      await startSession(c, record.id, tokenHash, next, email);
     });
     cookie(res, next);
     return {
       authenticated: true,
       email,
-      readers: !signup && record.owner ? readers() : [],
+      readers: record.owner ? readers() : [],
     };
+  }
+  async function startSession(c, id, tokenHash, next, email) {
+    await c.query(
+      "delete from dl_private.sessions where expires<=now() or token_hash=$1",
+      [tokenHash],
+    );
+    await c.query(
+      "delete from dl_private.auth_limits where expires<=now() or bucket=$1",
+      [digest("login:" + email)],
+    );
+    await c.query(
+      "insert into dl_private.sessions(token_hash,account,expires) values($1,$2,now()+$3::int * interval '1 second')",
+      [digest(next), id, lifetime],
+    );
   }
   let account;
   if (tokenHash) {

@@ -14,6 +14,31 @@ assert.equal(url.hostname, "127.0.0.1");
 assert.equal(url.port, "55481");
 assert.equal(url.pathname, "/playground");
 process.env.VERCEL_ENV = "production";
+process.env.DL_EMAIL_FROM = "test@example.com";
+process.env.RESEND_API_KEY = randomUUID();
+const mail = new Map();
+globalThis.fetch = async (url, options) => {
+  assert.equal(url, "https://api.resend.com/emails");
+  const envelope = JSON.parse(options.body);
+  mail.set(envelope.to[0], envelope.text.match(/\b\d{6}\b/)[0]);
+  return new Response("{}", { status: 200 });
+};
+async function send(email, purpose) {
+  const key = email.toLowerCase();
+  mail.delete(key);
+  const ack = await request("auth/code", { email, purpose });
+  assert.deepEqual(ack.body, { accepted: true });
+  for (let i = 0; i < 100 && !mail.has(key); i++)
+    await new Promise((r) => setTimeout(r, 20));
+  assert.ok(mail.has(key));
+  return mail.get(key);
+}
+async function signup(details) {
+  return request("auth/signup", {
+    ...details,
+    code: await send(details.email, "signup"),
+  });
+}
 process.env.VERCEL_PROJECT_ID = "prj_2XOsYaLCZ6WltO3t3joEuJINrrHm";
 async function request(path, body, cookie = "") {
   const host = "deletelens.vercel.app";
@@ -88,7 +113,8 @@ test("only a signed-in owner can use private workspace data", async () => {
       400,
     );
   const minimum = { email: "minimum@example.com", password: "abcde" };
-  assert.equal((await request("auth/signup", minimum)).code, 200);
+  assert.equal((await request("auth/signup", minimum)).code, 400);
+  assert.equal((await signup(minimum)).code, 200);
   assert.equal((await request("auth/login", minimum)).code, 200);
   const legacyAccount = { email: "legacy@example.com", password: randomUUID() };
   const salt = randomBytes(32).toString("base64url");
@@ -107,7 +133,7 @@ test("only a signed-in owner can use private workspace data", async () => {
     ],
   );
   assert.equal((await request("auth/login", legacyAccount)).code, 200);
-  const first = await request("auth/signup", credentials);
+  const first = await signup(credentials);
   assert.equal(first.code, 200);
   assert.equal(first.body.email, "owner@example.com");
   const set = first.headers["Set-Cookie"];
@@ -124,8 +150,8 @@ test("only a signed-in owner can use private workspace data", async () => {
   assert.ok(account.password_hash.startsWith("scrypt$131072$8$1$"));
   assert.ok(!account.password_hash.includes(credentials.password));
   assert.equal((await request("workspaces", null, cookie)).code, 200);
-  assert.equal((await request("auth/signup", credentials)).code, 409);
-  const other = await request("auth/signup", {
+  assert.equal((await request("auth/signup", credentials)).code, 400);
+  const other = await signup({
     ...credentials,
     email: "other@example.com",
   });
@@ -384,4 +410,58 @@ test("only a signed-in owner can use private workspace data", async () => {
     403,
   );
   assert.equal((await request("session")).body.canSignUp, true);
+});
+test("reset codes are scoped, expiring, single-use and revoke sessions", async () => {
+  const email = "reset@example.com",
+    password = "test-only-1";
+  const account = await signup({ email, password });
+  const cookie = account.headers["Set-Cookie"].split(";")[0];
+  const resend = () => request("auth/code", { email, purpose: "reset" });
+  assert.equal((await resend()).code, 429);
+  const clearDelay = () =>
+    db("delete from dl_private.auth_limits where bucket=$1", [
+      createHash("sha256")
+        .update("mail-delay:" + email)
+        .digest("hex"),
+    ]);
+  const submit = (code) =>
+    request("auth/reset", { email, password: "test-only-2", code });
+  await clearDelay();
+  const expired = await send(email, "reset");
+  await db(
+    "update dl_private.email_codes set expires=now() where purpose='reset'",
+  );
+  assert.equal((await submit(expired)).code, 400);
+  await clearDelay();
+  const locked = await send(email, "reset");
+  for (let i = 0; i < 5; i++)
+    assert.equal(
+      (await submit(locked === "111111" ? "222222" : "111111")).code,
+      400,
+    );
+  assert.equal((await submit(locked)).code, 400);
+  await clearDelay();
+  const code = await send(email, "reset");
+  assert.equal(
+    (await request("auth/signup", { email, password, code })).code,
+    400,
+  );
+  const pair = await Promise.all([submit(code), submit(code)]);
+  assert.deepEqual(pair.map((x) => x.code).sort(), [200, 400]);
+  assert.equal((await submit(code)).code, 400);
+  assert.equal((await request("workspaces", null, cookie)).code, 401);
+  assert.equal((await request("auth/login", { email, password })).code, 401);
+  assert.equal(
+    (await request("auth/login", { email, password: "test-only-2" })).code,
+    200,
+  );
+  assert.deepEqual(
+    (
+      await request("auth/code", {
+        email: "unknown@example.com",
+        purpose: "reset",
+      })
+    ).body,
+    { accepted: true },
+  );
 });

@@ -14,7 +14,14 @@ test("owner setup, logout, and login guard workspaces", async ({ page }) => {
         ),
       });
     if (p === "/api/auth/logout") signed = false;
+    if (p === "/api/auth/code")
+      return route.fulfill({ json: { accepted: true } });
+    if (p === "/api/auth/reset") {
+      expect(route.request().postDataJSON().code).toBe("000071");
+      return route.fulfill({ json: { reset: true } });
+    }
     if (p === "/api/auth/signup") {
+      expect(route.request().postDataJSON().code).toBe("012345");
       registered = true;
       signed = true;
     }
@@ -53,6 +60,9 @@ test("owner setup, logout, and login guard workspaces", async ({ page }) => {
   const email = page.locator("[name=email]"),
     pwd = page.locator("[name=password]");
   await email.fill("owner@example.com");
+  await page.getByRole("button", { name: "Send code" }).click();
+  await page.getByLabel("Verification code").fill("012345");
+  await expect(page.getByRole("button", { name: /Resend in/ })).toBeDisabled();
   for (const length of [4, 21]) {
     await pwd.fill("a".repeat(length));
     await page.locator("[name=confirm]").fill("a".repeat(length));
@@ -77,6 +87,19 @@ test("owner setup, logout, and login guard workspaces", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(page.locator(".wireFlow")).toHaveCSS("animation-name", "none");
   await page.screenshot({ path: "test-results/login.png" });
+  await page.getByRole("button", { name: "Forgot password?" }).click();
+  await email.fill("owner@example.com");
+  await page.getByRole("button", { name: "Send code" }).click();
+  await page.getByLabel("Verification code").fill("000071");
+  await pwd.fill("example passphrase");
+  await page.locator("[name=confirm]").fill("example passphrase");
+  await page.screenshot({
+    path: "test-results/reset.png",
+    fullPage: true,
+    animations: "disabled",
+  });
+  await page.getByRole("button", { name: "Reset password" }).click();
+  await expect(page.getByRole("status")).toContainText("Password reset");
   await email.fill("owner@example.com");
   await pwd.fill("wrong");
   await page.getByRole("button", { name: "Log in" }).click();
