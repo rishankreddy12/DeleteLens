@@ -56,15 +56,18 @@ import DataLayers from "./DataLayers";
 import Account from "./Account";
 import Sharing from "./Sharing";
 import { SiteHeader, SiteFooter } from "./SiteChrome";
+import { ConnectionStatus, LoadFailure, RecoveryBoundary } from "./Recovery";
 const client = new QueryClient({
-  defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },
+  defaultOptions: {
+    queries: {
+      retry: false,
+      refetchOnWindowFocus: false,
+      networkMode: "always",
+    },
+  },
 });
 function useData<T>(url: string, load = () => api<T>(url), staleTime = 0) {
-  const q = useQuery({ queryKey: [url], queryFn: load, staleTime });
-  useEffect(() => {
-    if (q.error) fail(q.error);
-  }, [q.error]);
-  return q;
+  return useQuery({ queryKey: [url], queryFn: load, staleTime });
 }
 function pageUrl(base: string, id: string, page = 0, filter = "") {
   return (
@@ -96,7 +99,7 @@ function Rows({
     [filter, search] = useState(""),
     [keys, select] = useState<Row[]>([]);
   const [direction, turn] = useState("");
-  const { data, isLoading } = useData<Row[]>(
+  const { data, isLoading, error, refetch, isFetching } = useData<Row[]>(
     pageUrl(base, t.id, page, filter),
     undefined,
     1000,
@@ -130,7 +133,7 @@ function Rows({
         </label>
         <button
           className="primary"
-          disabled={blocked || !keys.length || keys.length > 500}
+          disabled={blocked || !!error || !keys.length || keys.length > 500}
           aria-busy={analyzing}
           onClick={() =>
             run({
@@ -146,92 +149,104 @@ function Rows({
         </button>
       </div>
       {!t.pk.length && <p>Preview unavailable without a primary key.</p>}
-      <div className="gridbox">
-        <table>
-          <thead>
-            <tr>
-              <th>
-                <input
-                  aria-label="Select page"
-                  type="checkbox"
-                  disabled={!t.pk.length}
-                  checked={!!data?.length && data.every(checked)}
-                  onChange={() =>
-                    select(data?.every(checked) ? [] : data?.map(key) || [])
-                  }
-                />
-              </th>
-              {t.columns.map((c) => (
-                <th key={c.name}>
-                  {c.name}{" "}
-                  <small>
-                    {t.pk.includes(c.name) ? "PK · " : ""}
-                    {c.type}
-                  </small>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {data?.map((r, i) => (
-              <tr
-                className={checked(r) ? "selected" : ""}
-                onClick={() => t.pk.length && toggle(r)}
-                key={i}
-              >
-                <td>
-                  <input
-                    aria-label={"Select row " + (i + 1)}
-                    disabled={!t.pk.length}
-                    type="checkbox"
-                    checked={checked(r)}
-                    readOnly
-                  />
-                </td>
-                {t.columns.map((c) => (
-                  <td key={c.name}>
-                    {displayCell(r[c.name], c.type) ?? <em>NULL</em>}
-                  </td>
+      {error && (
+        <LoadFailure
+          subject="records"
+          error={error}
+          retry={refetch}
+          busy={isFetching}
+        />
+      )}
+      {!error && (
+        <>
+          <div className="gridbox">
+            <table>
+              <thead>
+                <tr>
+                  <th>
+                    <input
+                      aria-label="Select page"
+                      type="checkbox"
+                      disabled={!t.pk.length}
+                      checked={!!data?.length && data.every(checked)}
+                      onChange={() =>
+                        select(data?.every(checked) ? [] : data?.map(key) || [])
+                      }
+                    />
+                  </th>
+                  {t.columns.map((c) => (
+                    <th key={c.name}>
+                      {c.name}{" "}
+                      <small>
+                        {t.pk.includes(c.name) ? "PK · " : ""}
+                        {c.type}
+                      </small>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {data?.map((r, i) => (
+                  <tr
+                    className={checked(r) ? "selected" : ""}
+                    onClick={() => t.pk.length && toggle(r)}
+                    key={i}
+                  >
+                    <td>
+                      <input
+                        aria-label={"Select row " + (i + 1)}
+                        disabled={!t.pk.length}
+                        type="checkbox"
+                        checked={checked(r)}
+                        readOnly
+                      />
+                    </td>
+                    {t.columns.map((c) => (
+                      <td key={c.name}>
+                        {displayCell(r[c.name], c.type) ?? <em>NULL</em>}
+                      </td>
+                    ))}
+                  </tr>
                 ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {!data?.length && (
-          <p>
-            {isLoading
-              ? "Reading records…"
-              : data
-                ? "No matching rows"
-                : "Table unavailable. Check types or access."}
-          </p>
-        )}
-      </div>
-      <div className="line">
-        <small>
-          {keys.length} selected · Page {page + 1}
-        </small>
-        <button
-          disabled={!page || isLoading}
-          aria-busy={isLoading && direction === "prev"}
-          onClick={() => {
-            turn("prev");
-            go(page - 1);
-          }}
-        >
-          Previous
-        </button>
-        <button
-          disabled={isLoading || data?.length !== 50}
-          aria-busy={isLoading && direction === "next"}
-          onClick={() => {
-            turn("next");
-            go(page + 1);
-          }}
-        >
-          Next
-        </button>
-      </div>
+              </tbody>
+            </table>
+            {!data?.length && (
+              <p>
+                {isLoading
+                  ? "Reading records…"
+                  : data
+                    ? "No matching rows"
+                    : "Table unavailable. Check types or access."}
+              </p>
+            )}
+          </div>
+          <div className="line">
+            <small>
+              {keys.length} selected · Page {page + 1}
+            </small>
+            <button
+              disabled={!page || isLoading}
+              aria-busy={isLoading && direction === "prev"}
+              onClick={() => {
+                turn("prev");
+                go(page - 1);
+              }}
+            >
+              Previous
+            </button>
+            <button
+              disabled={isLoading || data?.length !== 50}
+              aria-busy={isLoading && direction === "next"}
+              onClick={() => {
+                turn("next");
+                go(page + 1);
+              }}
+            >
+              Next
+            </button>
+          </div>
+        </>
+      )}
     </>
   );
 }
@@ -244,7 +259,7 @@ function Past({
   base: string;
   load: (id: string) => void;
 }) {
-  const { data } = useData<
+  const { data, error, refetch, isFetching } = useData<
     {
       id: string;
       name: string;
@@ -257,7 +272,18 @@ function Past({
   return (
     <>
       <h2>History</h2>
-      {!data?.length && <p>Run a preview to see it here.</p>}
+      {error ? (
+        <LoadFailure
+          subject="history"
+          error={error}
+          retry={refetch}
+          busy={isFetching}
+        />
+      ) : !data ? (
+        <p role="status">Loading history…</p>
+      ) : (
+        !data.length && <p>Run a preview to see it here.</p>
+      )}
       {data?.map((x) => (
         <button
           className="past"
@@ -309,7 +335,12 @@ function Studio({ w, exit }: { w: Workspace; exit: () => void }) {
   const base = "/workspaces/" + w.id,
     sandbox = w.mode === "SANDBOX";
   const schemaUrl = base + "/schema";
-  const { data: cat, refetch } = useData<Catalog>(schemaUrl, async () => {
+  const {
+    data: cat,
+    refetch,
+    error: schemaError,
+    isFetching: readingSchema,
+  } = useData<Catalog>(schemaUrl, async () => {
     if (!cloud || !sandbox || client.getQueryData([schemaUrl]))
       return api<Catalog>(schemaUrl);
     const { initial, ...catalog } = await api<
@@ -669,8 +700,16 @@ function Studio({ w, exit }: { w: Workspace; exit: () => void }) {
           </div>
         )}
         {origin && <AnalysisDialog stop={stopAnalysis} />}
+        {schemaError && (
+          <LoadFailure
+            subject="the schema"
+            error={schemaError}
+            retry={refetch}
+            busy={readingSchema}
+          />
+        )}
         {!cat ? (
-          <p>Loading schema…</p>
+          !schemaError && <p role="status">Loading schema…</p>
         ) : view === "History" ? (
           <Past
             base={base}
@@ -878,7 +917,7 @@ function App() {
     data = [],
     refetch,
     isFetching,
-    isError,
+    error,
   } = useData<Workspace[]>("/workspaces");
 
   const [leaving, leave] = useState(false);
@@ -1028,14 +1067,13 @@ function App() {
                 </div>
               ))}
           </div>
-          {isError ? (
-            <button
-              disabled={isFetching}
-              aria-busy={isFetching}
-              onClick={() => refetch()}
-            >
-              Retry workspace list
-            </button>
+          {error ? (
+            <LoadFailure
+              subject="workspaces"
+              error={error}
+              retry={refetch}
+              busy={isFetching}
+            />
           ) : isFetching && !data.length ? (
             <p role="status">Checking workspaces…</p>
           ) : !data.length ? (
@@ -1090,13 +1128,16 @@ function App() {
   );
 }
 createRoot(document.getElementById("root")!).render(
-  <QueryClientProvider client={client}>
-    {cloud ? (
-      <Account>
+  <RecoveryBoundary>
+    <ConnectionStatus />
+    <QueryClientProvider client={client}>
+      {cloud ? (
+        <Account>
+          <App />
+        </Account>
+      ) : (
         <App />
-      </Account>
-    ) : (
-      <App />
-    )}
-  </QueryClientProvider>,
+      )}
+    </QueryClientProvider>
+  </RecoveryBoundary>,
 );

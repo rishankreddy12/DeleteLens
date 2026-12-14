@@ -103,10 +103,52 @@ export const label = (row: Row) =>
   Object.entries(row)
     .map(([k, v]) => k + " = " + (v ?? "NULL"))
     .join(", ");
+const requestErrors: Record<number, string> = {
+  400: "Check the values you entered and try again.",
+  401: "Please log in again.",
+  403: "You don’t have access. Check which account you’re using.",
+  404: "This item could not be found. It may have been removed.",
+  409: "The data changed. Refresh before making another change.",
+  413: "The request is too large. Try fewer rows or smaller values.",
+  429: "Too many requests. Wait a moment before trying again.",
+  500: "DeleteLens ran into a server error. Try again in a moment.",
+  502: "The server is temporarily unreachable. Try again shortly.",
+  503: "The service is temporarily unavailable. Try again shortly.",
+  504: "The server took too long to respond.",
+};
+async function request(path: string, options: RequestInit = {}) {
+  const writing = options.method === "POST";
+  const caution = writing
+    ? " Check whether the change took effect before submitting again."
+    : "";
+  let response: Response, text: string;
+  try {
+    response = await fetch(path, {
+      ...options,
+      signal: AbortSignal.timeout(writing ? 95000 : 30000),
+    });
+    text = await response.text();
+  } catch (e) {
+    const reason =
+      e instanceof Error && e.name === "TimeoutError"
+        ? "The request timed out."
+        : navigator.onLine === false
+          ? "You’re offline. Reconnect to continue."
+          : "Couldn’t reach DeleteLens. Check your connection.";
+    throw Error(reason + caution);
+  }
+  return { response, text, caution };
+}
 async function csrf() {
-  const response = await fetch("/session/token", { cache: "no-store" });
+  const { response, text } = await request("/session/token", {
+    cache: "no-store",
+  });
   if (!response.ok) throw Error("Cannot start secure session");
-  return (await response.json()).token as string;
+  try {
+    const { token } = JSON.parse(text);
+    if (typeof token === "string" && token) return token;
+  } catch {}
+  throw Error("Couldn’t verify your session. Reload to sign in again.");
 }
 export async function signOut() {
   if (cloud) {
@@ -115,7 +157,7 @@ export async function signOut() {
     location.replace("/");
     return;
   }
-  const response = await fetch("/session/logout", {
+  const { response } = await request("/session/logout", {
     method: "POST",
     headers: { "X-CSRF-TOKEN": await csrf() },
   });
@@ -123,7 +165,11 @@ export async function signOut() {
   location.replace("/login.html?out");
 }
 export async function api<T = any>(url: string, data?: unknown): Promise<T> {
-  const res = await fetch(
+  const {
+    response: res,
+    text,
+    caution,
+  } = await request(
     "/api" + url,
     data === undefined
       ? {}
@@ -149,11 +195,23 @@ export async function api<T = any>(url: string, data?: unknown): Promise<T> {
     throw Error("Sign in again");
   }
   window.dispatchEvent(new Event("dl-session"));
-  if (!res.ok && !res.headers.get("content-type")?.includes("json"))
-    throw Error("Request rejected. Check the connection and input size.");
-  const text = await res.text(),
-    body = text ? JSON.parse(text) : null;
-  if (!res.ok) throw Error(body?.message || "Could not complete this request");
+  let body = null;
+  try {
+    if (text) body = JSON.parse(text);
+  } catch {
+    if (res.ok)
+      throw Error("The server returned an unexpected response." + caution);
+  }
+  if (!res.ok) {
+    if (res.status < 500 && typeof body?.message === "string" && body.message)
+      throw Error(body.message);
+    throw Error(
+      (requestErrors[res.status] || "Couldn’t complete the request.") +
+        (res.status >= 500 ? caution : ""),
+    );
+  }
+  if (data === undefined && body == null)
+    throw Error("The server returned an empty response. Try again.");
   return body;
 }
 export const useNotice = create<{

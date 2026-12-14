@@ -4,6 +4,7 @@ import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { SiteHeader, SiteFooter } from "./SiteChrome";
 import { api, useNotice } from "./model";
 import AccountArt from "./AccountArt";
+import { LoadFailure } from "./Recovery";
 
 type Session = {
   authenticated: boolean;
@@ -73,17 +74,12 @@ export default function Account({ children }: { children: ReactNode }) {
         <main>
           {!data ? (
             error ? (
-              <>
-                <p role="alert">Unable to check your session.</p>
-                <button
-                  className="primary"
-                  aria-busy={isFetching}
-                  disabled={isFetching}
-                  onClick={() => refetch()}
-                >
-                  Retry
-                </button>
-              </>
+              <LoadFailure
+                subject="your session"
+                error={error}
+                busy={isFetching}
+                retry={refetch}
+              />
             ) : (
               <p role="status">Checking session…</p>
             )

@@ -1,4 +1,5 @@
 import { lazy, Suspense, type ComponentProps } from "react";
+import { RecoveryBoundary } from "./Recovery";
 
 function loadDiagram() {
   // Start layout engine and renderer downloads together on first use.
@@ -10,7 +11,12 @@ export function preloadDiagram() {
 }
 const Diagram = lazy(() =>
   loadDiagram().catch(() => ({
-    default: () => <p role="alert">Diagram unavailable. Reload to retry.</p>,
+    default: () => (
+      <div role="alert" className="loadFailure">
+        Diagram unavailable. Save any edits before reloading.
+        <button onClick={() => location.reload()}>Reload page</button>
+      </div>
+    ),
   })),
 );
 
@@ -18,8 +24,10 @@ export default function Graph(
   props: ComponentProps<typeof import("./Diagram").default>,
 ) {
   return (
-    <Suspense fallback={<p role="status">Loading diagram…</p>}>
-      <Diagram {...props} />
-    </Suspense>
+    <RecoveryBoundary diagram>
+      <Suspense fallback={<p role="status">Loading diagram…</p>}>
+        <Diagram {...props} />
+      </Suspense>
+    </RecoveryBoundary>
   );
 }
