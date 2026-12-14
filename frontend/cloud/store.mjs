@@ -114,6 +114,7 @@ export function initialize() {
    expires timestamptz not null);
  create table if not exists dl_private.auth_limits(
    bucket text primary key,attempts integer not null,expires timestamptz not null);
+ create index if not exists dl_limit_expiry on dl_private.auth_limits(expires);
  create table if not exists dl_private.workspaces(id uuid primary key,name text not null,mode text not null check(mode in ('SANDBOX','CONNECTED')),source text,created timestamptz not null default now());
  alter table dl_private.workspaces add column if not exists account_id uuid references dl_private.accounts(id);
  create index if not exists dl_workspace_account on dl_private.workspaces(account_id,created desc);

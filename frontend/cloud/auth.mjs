@@ -38,21 +38,21 @@ function cookie(res, token) {
       (token ? lifetime : 0),
   );
 }
-async function throttle(key, max) {
+async function throttle(key, max, seconds = 900) {
   const {
     rows: [row],
   } = await db(
     `insert into dl_private.auth_limits as a(bucket,attempts,expires)
- values($1,1,now()+interval '15 minutes') on conflict(bucket) do update set
+ values($1,1,now()+$2::int*interval '1 second') on conflict(bucket) do update set
  attempts=case when a.expires<=now() then 1 else a.attempts+1 end,
- expires=case when a.expires<=now() then excluded.expires else a.expires end returning attempts`,
-    [digest(key)],
+ expires=case when a.expires<=now() then excluded.expires else a.expires end returning attempts,ceil(extract(epoch from expires-now()))::int as retry`,
+    [digest(key), seconds],
   );
-  check(
-    row.attempts <= max,
-    "Too many attempts. Try again in 15 minutes.",
-    429,
-  );
+  if (row.attempts > max)
+    throw Object.assign(
+      Error("Too many requests. Try again in " + row.retry + " seconds."),
+      { status: 429, retryAfter: row.retry },
+    );
 }
 
 export async function authenticate(req, res, path) {
@@ -62,6 +62,17 @@ export async function authenticate(req, res, path) {
   )?.[1];
   const tokenHash = token ? digest(token) : null;
   const post = req.method === "POST";
+  const ip = String(
+    req.headers["x-vercel-forwarded-for"] ||
+      req.socket?.remoteAddress ||
+      "local",
+  )
+    .split(",")[0]
+    .trim();
+  const lane = post ? "write" : "read";
+  await throttle("api:" + lane + ":" + ip, post ? 90 : 480, 60);
+  if (Math.random() < 0.01)
+    await db("delete from dl_private.auth_limits where expires<=now()");
   if (path === "auth/logout" && post) {
     if (tokenHash)
       await db("delete from dl_private.sessions where token_hash=$1", [
@@ -88,10 +99,6 @@ export async function authenticate(req, res, path) {
         ? "Use 5–20 characters for your password."
         : "Enter a valid password.",
     );
-    const ip =
-      req.headers["x-vercel-forwarded-for"] ||
-      req.socket?.remoteAddress ||
-      "local";
     await throttle("ip:" + ip, 30);
     await throttle("login:" + email, 10);
     const {
@@ -156,6 +163,8 @@ export async function authenticate(req, res, path) {
     );
     account = rows[0];
   }
+  if (account)
+    await throttle("user:" + lane + ":" + account.id, post ? 60 : 360, 60);
   if (path === "session" && !post) {
     if (account)
       return {

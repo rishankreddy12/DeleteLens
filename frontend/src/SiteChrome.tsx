@@ -144,7 +144,7 @@ export function SiteHeader({
 
 export function SiteFooter({ onImport }: { onImport?: () => void }) {
   return (
-    <footer className="siteFooter">
+    <footer role="contentinfo" className="siteFooter">
       <small>© {new Date().getFullYear()} DeleteLens</small>
       <nav aria-label="Information">
         <a className="footerLink" href="#/about">
@@ -446,40 +446,42 @@ export function Information({ children }: { children: ReactNode }) {
               Back to app
             </a>
           </SiteHeader>
-          <main className="infoBody">
-            <div className="infoWrap">
-              <nav aria-label="Learn about DeleteLens">
-                {Object.entries(pages).map(([id, [title]]) => (
-                  <a
-                    key={id}
-                    href={"#/" + id}
-                    aria-current={route === id ? "page" : undefined}
-                  >
-                    {id === "about" ? "About" : title}
-                  </a>
-                ))}
-              </nav>
-              <h1 tabIndex={-1}>{page[0]}</h1>
-              <p>{page[1]}</p>
-              <div className="infoGrid">
-                {page[2].map(([Icon, title, where, body, label, target]) => (
-                  <article key={title}>
-                    <div className="infoIcon">
-                      <Icon aria-hidden="true" />
-                    </div>
-                    <h2>{title}</h2>
-                    <small>{where}</small>
-                    <p>{body}</p>
-                    <a href={"#/" + target}>
-                      {label}
-                      <ArrowUpRight aria-hidden="true" />
+          <div className="scrollPage">
+            <main className="infoBody">
+              <div className="infoWrap">
+                <nav aria-label="Learn about DeleteLens">
+                  {Object.entries(pages).map(([id, [title]]) => (
+                    <a
+                      key={id}
+                      href={"#/" + id}
+                      aria-current={route === id ? "page" : undefined}
+                    >
+                      {id === "about" ? "About" : title}
                     </a>
-                  </article>
-                ))}
+                  ))}
+                </nav>
+                <h1 tabIndex={-1}>{page[0]}</h1>
+                <p>{page[1]}</p>
+                <div className="infoGrid">
+                  {page[2].map(([Icon, title, where, body, label, target]) => (
+                    <article key={title}>
+                      <div className="infoIcon">
+                        <Icon aria-hidden="true" />
+                      </div>
+                      <h2>{title}</h2>
+                      <small>{where}</small>
+                      <p>{body}</p>
+                      <a href={"#/" + target}>
+                        {label}
+                        <ArrowUpRight aria-hidden="true" />
+                      </a>
+                    </article>
+                  ))}
+                </div>
               </div>
-            </div>
-          </main>
-          <SiteFooter />
+            </main>
+            <SiteFooter />
+          </div>
         </div>
       )}
     </>

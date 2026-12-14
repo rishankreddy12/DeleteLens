@@ -1967,13 +1967,26 @@ tbody tr:last-child td {
   --xy-background-color: #141414;
   --xy-background-pattern-dots-color: #525252;
 }
-.app > .home {
-  width: 100%;
+.scrollPage {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--line) transparent;
+}
+.studio .studioScroll {
+  padding: 0;
+}
+.studioContent {
+  padding: 30px 4%;
+}
+.studioContent,
+.scrollPage > .home,
+.scrollPage > .infoBody {
+  min-height: calc(100% - 52px - env(safe-area-inset-bottom));
+}
+.scrollPage > .home {
+  width: 100%;
   padding-bottom: 24px;
 }
 .workspaceCard {

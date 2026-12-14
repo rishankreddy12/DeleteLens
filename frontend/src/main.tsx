@@ -342,11 +342,15 @@ function AnalysisDialog({ stop }: { stop: () => void }) {
 }
 function Studio({
   w,
+  address,
+  navigate,
   exit,
   destination,
   consumed,
 }: {
   w: Workspace;
+  address: URL;
+  navigate: (path: string, replace?: boolean) => void;
   exit: () => void;
   destination: string;
   consumed: () => void;
@@ -379,13 +383,76 @@ function Studio({
   const [notice, notify] = useState<string[]>([]);
   const [revision, bump] = useState(0);
   const [settings, configure] = useState(false);
-  const [tid, choose] = useState(""),
-    [view, show] = useState("Records"),
-    [task, edit] = useState(""),
+  const tabs = ["Records", "Schema", "Impact", "History"];
+  const view =
+    tabs.find((tab) => tab.toLowerCase() === address.searchParams.get("tab")) ??
+    "Records";
+  const tables = Object.values(cat?.tables ?? {});
+  const t =
+    tables.find(
+      (item) =>
+        item.name === address.searchParams.get("table") &&
+        (!address.searchParams.has("schema") ||
+          item.schema === address.searchParams.get("schema")),
+    ) ?? tables[0];
+  const [task, edit] = useState(""),
     [result, set] = useState<Result>(),
     [job, track] = useState("");
   const [origin, start] = useState("");
   const [settingsAction, saving] = useState("");
+  function show(
+    tab: string,
+    table = t,
+    replace = false,
+    report: string | null = loadedReport || address.searchParams.get("report"),
+  ) {
+    const url = new URL(address);
+    url.searchParams.set("tab", tab.toLowerCase());
+    if (table) url.searchParams.set("table", table.name);
+    else url.searchParams.delete("table");
+    if (table && !sandbox) url.searchParams.set("schema", table.schema);
+    else url.searchParams.delete("schema");
+    if (report && tab === "Impact") url.searchParams.set("report", report);
+    else url.searchParams.delete("report");
+    navigate(url.pathname + url.search, replace);
+  }
+  useEffect(() => {
+    if (cat && !destination && !location.hash)
+      show(view, t, true, address.searchParams.get("report"));
+  }, [cat, address, destination]);
+  useEffect(() => {
+    document.querySelector(".studio main")?.scrollTo(0, 0);
+  }, [view, t?.id]);
+  const [loadedReport, remember] = useState("");
+  const requestedReport = address.searchParams.get("report");
+  useEffect(() => {
+    if (
+      view !== "Impact" ||
+      !requestedReport ||
+      requestedReport === loadedReport ||
+      !cat
+    )
+      return;
+    let live = true;
+    set(undefined);
+    setQuery(undefined);
+    api<Result>(route(encodeURIComponent(requestedReport)))
+      .then((report) => {
+        if (!live) return;
+        if (!report.baseline)
+          throw Error(
+            "This report is unavailable. Open History to choose a saved preview.",
+          );
+        set(report);
+        remember(requestedReport);
+      })
+      .catch((e) => {
+        if (live) fail(e);
+      });
+    return () => {
+      live = false;
+    };
+  }, [requestedReport, view, cat, loadedReport]);
   useEffect(() => {
     if (!destination) return;
     if (destination === "workspace-settings") configure(true);
@@ -465,7 +532,8 @@ function Studio({
           );
         setQuery(undefined);
         set(data);
-        show("Impact");
+        remember(job);
+        show("Impact", t, false, job);
       } catch (e) {
         if (live && current === request.current) {
           track("");
@@ -481,8 +549,6 @@ function Studio({
     };
   }, [job]);
   const [expanded, setExpanded] = useState(false);
-  const tables = Object.values(cat?.tables || {});
-  const t = cat?.tables[tid] || tables[0];
   const limit = 5;
   const hiddenCount = tables.length - limit;
   const visibleTables = [...tables];
@@ -503,8 +569,7 @@ function Studio({
     </button>
   );
   const open = (id: string) => {
-    choose(id);
-    show("Records");
+    show("Records", cat?.tables[id]);
   };
   const refresh = async (target?: string, sync = false) => {
     refreshingNow(true);
@@ -530,7 +595,7 @@ function Studio({
         const selected = Object.values(fresh.data.tables).find(
           (t) => t.name === target,
         );
-        if (selected) open(selected.id);
+        if (selected) show("Records", selected);
       }
     } finally {
       refreshingNow(false);
@@ -715,247 +780,253 @@ function Studio({
         </Modal>
       )}
 
-      <main>
-        <div className="tabs">
-          {["Records", "Schema", "Impact", "History"].map((v, i) => {
-            const Icon = [Table2, Workflow, ScanEye, History][i];
-            return (
-              <button
-                key={v}
-                className={view === v ? "active" : ""}
-                aria-current={view === v ? "page" : undefined}
-                onClick={() => show(v)}
-              >
-                <Icon />
-                {v}
-              </button>
-            );
-          })}
-        </div>
-        {notice.length > 0 && (
-          <div role="status" className="structureNotice">
-            <div className="line">
-              <strong>{notice[0]}</strong>
-              <button
-                aria-label="Dismiss schema notice"
-                onClick={() => notify([])}
-              >
-                <X />
-              </button>
-            </div>
-            {notice.slice(1).map((x, i) => (
-              <div key={i}>{x}</div>
-            ))}
-          </div>
-        )}
-        {origin && <AnalysisDialog stop={stopAnalysis} />}
-        {schemaError && (
-          <LoadFailure
-            subject="the schema"
-            error={schemaError}
-            retry={refetch}
-            busy={readingSchema}
-          />
-        )}
-        {!cat ? (
-          !schemaError && <p role="status">Loading schema…</p>
-        ) : view === "History" ? (
-          <Past
-            base={base}
-            origin={origin}
-            load={(id) => {
-              start(id);
-              track(id);
-            }}
-          />
-        ) : view === "Impact" && query ? (
-          <QueryImpact
-            report={query.report}
-            sql={query.sql}
-            edit={() => editor(query.sql)}
-          />
-        ) : view === "Impact" && !result ? (
-          <div className="box">
-            <h2>Preview database changes</h2>
-            <p>
-              Select records and choose Preview deletion to trace related rows.
-              {sandbox && cloud
-                ? " Or preview an UPDATE, DELETE or TRUNCATE statement in the SQL editor."
-                : ""}{" "}
-              Red arrows show affected paths. Your data stays unchanged.
-            </p>
-            <div className="line">
-              <button onClick={() => show("Records")}>Choose records</button>
-              {sandbox && cloud && (
-                <button className="primary" onClick={() => editor()}>
-                  <SquareTerminal />
-                  SQL editor
-                </button>
-              )}
-            </div>
-          </div>
-        ) : view === "Impact" && result ? (
-          <Impact
-            key={result.snapshot}
-            cat={cat}
-            base={base}
-            result={result}
-            run={(p) => run(p, "impact")}
-            analyzing={origin === "impact"}
-            blocked={!!origin}
-          />
-        ) : !t ? (
-          sandbox && cloud ? (
-            <div className="box">
-              <h2>Create your first table</h2>
-              <p>
-                Define columns in a form or run a SQL script to create and
-                populate tables together.
-              </p>
-              <div className="line">
+      <main className="studioScroll">
+        <div className="studioContent">
+          <div className="tabs">
+            {tabs.map((v, i) => {
+              const Icon = [Table2, Workflow, ScanEye, History][i];
+              return (
                 <button
-                  className="primary"
-                  onClick={() => edit("Create table")}
+                  key={v}
+                  className={view === v ? "active" : ""}
+                  aria-current={view === v ? "page" : undefined}
+                  onClick={() => show(v)}
                 >
-                  <Plus />
-                  Use table designer
+                  <Icon />
+                  {v}
                 </button>
-                <button onClick={() => editor()}>
-                  <SquareTerminal />
-                  Write SQL
+              );
+            })}
+          </div>
+          {notice.length > 0 && (
+            <div role="status" className="structureNotice">
+              <div className="line">
+                <strong>{notice[0]}</strong>
+                <button
+                  aria-label="Dismiss schema notice"
+                  onClick={() => notify([])}
+                >
+                  <X />
                 </button>
               </div>
+              {notice.slice(1).map((x, i) => (
+                <div key={i}>{x}</div>
+              ))}
             </div>
-          ) : (
-            <p>Create a table to start exploring.</p>
-          )
-        ) : (
-          <>
-            <div className="line">
-              <h2>{view === "Schema" ? "Schema graph" : t.name}</h2>
-              {sandbox && (
-                <>
-                  {cloud && (
-                    <button
-                      disabled={refreshing || !!origin}
-                      onClick={() => edit("Edit structure")}
-                    >
-                      <Table2 />
-                      Edit structure
-                    </button>
-                  )}
-                  <button onClick={() => edit("Add relationship")}>
-                    <Workflow /> Add relationship
-                  </button>
-                  {!cloud && (
-                    <button onClick={() => edit("Add records")}>
-                      <Plus />
-                      Add records
-                    </button>
-                  )}
-                  {cloud && (
-                    <button
-                      className="primary"
-                      onClick={() => edit("Add records")}
-                    >
-                      <Grid2X2 />
-                      Add records
-                    </button>
-                  )}
-                </>
-              )}
-            </div>
-            {view === "Schema" ? (
-              <>
-                <p>
-                  Parent → referencing table · Select a table to browse its
-                  rows.
-                </p>
-                <Graph
-                  items={tables.map((x) => ({
-                    id: x.id,
-                    title: x.name,
-                    detail:
-                      x.columns.length + " columns · PK " + x.pk.join(", "),
-                    action: "GROUP",
-                  }))}
-                  links={cat.relationships.map((f) => ({
-                    source: f.parent,
-                    target: f.child,
-                    constraint: f.name,
-                    action: f.action,
-                  }))}
-                  onPick={open}
-                />
-                {cat.relationships.map((f) => (
-                  <p key={f.id}>
-                    {cat.tables[f.parent]?.name}.{f.to.join(",")} →{" "}
-                    {cat.tables[f.child]?.name}.{f.from.join(",")} · {f.action}
-                  </p>
-                ))}
-              </>
-            ) : (
-              <Rows
-                key={t.id + ":" + revision}
-                t={t}
-                base={base}
-                run={(p) => run(p, "rows:" + t.id)}
-                analyzing={origin === "rows:" + t.id}
-                blocked={!!origin}
-                cat={cat}
-              />
-            )}
-          </>
-        )}
-        {task === "Edit structure" && cat && t && sandbox && cloud ? (
-          <Structure
-            table={t}
-            cat={cat}
-            base={base}
-            close={() => edit("")}
-            done={(id, summary) => {
-              edit("");
-              choose(id);
-              notify(["Schema change saved", summary]);
-              void refresh();
-            }}
-          />
-        ) : task &&
-          cat &&
-          sandbox &&
-          cloud &&
-          (task === "Add records" || task === "SQL editor") ? (
-          <Worksheet
-            initial={draft}
-            preview={(report, sql) => {
-              setQuery({ report, sql });
-              set(undefined);
-              edit("");
-              show("Impact");
-              document.querySelector(".studio main")?.scrollTo(0, 0);
-            }}
-            grid={task === "Add records"}
-            t={t}
-            base={base}
-            close={() => edit("")}
-            updated={refresh}
-          />
-        ) : (
-          task &&
-          cat && (
-            <Editor
-              task={task}
+          )}
+          {origin && <AnalysisDialog stop={stopAnalysis} />}
+          {schemaError && (
+            <LoadFailure
+              subject="the schema"
+              error={schemaError}
+              retry={refetch}
+              busy={readingSchema}
+            />
+          )}
+          {!cat ? (
+            !schemaError && <p role="status">Loading schema…</p>
+          ) : view === "History" ? (
+            <Past
               base={base}
-              t={t}
-              cat={cat}
-              close={() => edit("")}
-              done={() => {
-                edit("");
-                refresh();
+              origin={origin}
+              load={(id) => {
+                start(id);
+                track(id);
               }}
             />
-          )
-        )}
+          ) : view === "Impact" && query ? (
+            <QueryImpact
+              report={query.report}
+              sql={query.sql}
+              edit={() => editor(query.sql)}
+            />
+          ) : view === "Impact" && !result ? (
+            <div className="box">
+              <h2>Preview database changes</h2>
+              <p>
+                Select records and choose Preview deletion to trace related
+                rows.
+                {sandbox && cloud
+                  ? " Or preview an UPDATE, DELETE or TRUNCATE statement in the SQL editor."
+                  : ""}{" "}
+                Red arrows show affected paths. Your data stays unchanged.
+              </p>
+              <div className="line">
+                <button onClick={() => show("Records")}>Choose records</button>
+                {sandbox && cloud && (
+                  <button className="primary" onClick={() => editor()}>
+                    <SquareTerminal />
+                    SQL editor
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : view === "Impact" && result ? (
+            <Impact
+              key={result.snapshot}
+              cat={cat}
+              base={base}
+              result={result}
+              run={(p) => run(p, "impact")}
+              analyzing={origin === "impact"}
+              blocked={!!origin}
+            />
+          ) : !t ? (
+            sandbox && cloud ? (
+              <div className="box">
+                <h2>Create your first table</h2>
+                <p>
+                  Define columns in a form or run a SQL script to create and
+                  populate tables together.
+                </p>
+                <div className="line">
+                  <button
+                    className="primary"
+                    onClick={() => edit("Create table")}
+                  >
+                    <Plus />
+                    Use table designer
+                  </button>
+                  <button onClick={() => editor()}>
+                    <SquareTerminal />
+                    Write SQL
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p>Create a table to start exploring.</p>
+            )
+          ) : (
+            <>
+              <div className="line">
+                <h2>{view === "Schema" ? "Schema graph" : t.name}</h2>
+                {sandbox && (
+                  <>
+                    {cloud && (
+                      <button
+                        disabled={refreshing || !!origin}
+                        onClick={() => edit("Edit structure")}
+                      >
+                        <Table2 />
+                        Edit structure
+                      </button>
+                    )}
+                    <button onClick={() => edit("Add relationship")}>
+                      <Workflow /> Add relationship
+                    </button>
+                    {!cloud && (
+                      <button onClick={() => edit("Add records")}>
+                        <Plus />
+                        Add records
+                      </button>
+                    )}
+                    {cloud && (
+                      <button
+                        className="primary"
+                        onClick={() => edit("Add records")}
+                      >
+                        <Grid2X2 />
+                        Add records
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+              {view === "Schema" ? (
+                <>
+                  <p>
+                    Parent → referencing table · Select a table to browse its
+                    rows.
+                  </p>
+                  <Graph
+                    items={tables.map((x) => ({
+                      id: x.id,
+                      title: x.name,
+                      detail:
+                        x.columns.length + " columns · PK " + x.pk.join(", "),
+                      action: "GROUP",
+                    }))}
+                    links={cat.relationships.map((f) => ({
+                      source: f.parent,
+                      target: f.child,
+                      constraint: f.name,
+                      action: f.action,
+                    }))}
+                    onPick={open}
+                  />
+                  {cat.relationships.map((f) => (
+                    <p key={f.id}>
+                      {cat.tables[f.parent]?.name}.{f.to.join(",")} →{" "}
+                      {cat.tables[f.child]?.name}.{f.from.join(",")} ·{" "}
+                      {f.action}
+                    </p>
+                  ))}
+                </>
+              ) : (
+                <Rows
+                  key={t.id + ":" + revision}
+                  t={t}
+                  base={base}
+                  run={(p) => run(p, "rows:" + t.id)}
+                  analyzing={origin === "rows:" + t.id}
+                  blocked={!!origin}
+                  cat={cat}
+                />
+              )}
+            </>
+          )}
+          {task === "Edit structure" && cat && t && sandbox && cloud ? (
+            <Structure
+              table={t}
+              cat={cat}
+              base={base}
+              close={() => edit("")}
+              done={(id, summary) => {
+                edit("");
+                show(view, cat.tables[id]);
+                notify(["Schema change saved", summary]);
+                void refresh();
+              }}
+            />
+          ) : task &&
+            cat &&
+            sandbox &&
+            cloud &&
+            (task === "Add records" || task === "SQL editor") ? (
+            <Worksheet
+              initial={draft}
+              preview={(report, sql) => {
+                setQuery({ report, sql });
+                set(undefined);
+                edit("");
+                remember("");
+                show("Impact", t, false, null);
+                document.querySelector(".studio main")?.scrollTo(0, 0);
+              }}
+              grid={task === "Add records"}
+              t={t}
+              base={base}
+              close={() => edit("")}
+              updated={refresh}
+            />
+          ) : (
+            task &&
+            cat && (
+              <Editor
+                task={task}
+                base={base}
+                t={t}
+                cat={cat}
+                close={() => edit("")}
+                done={() => {
+                  edit("");
+                  refresh();
+                }}
+              />
+            )
+          )}
+        </div>
+        <SiteFooter />
       </main>
     </div>
   );
@@ -999,9 +1070,10 @@ function App() {
     window.addEventListener("popstate", restore);
     return () => window.removeEventListener("popstate", restore);
   }, [show]);
-  function navigate(path: string) {
+  function navigate(path: string, replace = false) {
     if (location.pathname + location.search === path) return;
-    history.pushState(null, "", path);
+    if (replace) history.replaceState(null, "", path);
+    else history.pushState(null, "", path);
     setAddress(new URL(location.href));
   }
   useEffect(() => {
@@ -1122,125 +1194,129 @@ function App() {
         <Studio
           key={w.id}
           w={w}
+          address={address}
+          navigate={navigate}
           exit={home}
           destination={destination}
           consumed={() => goTo("")}
         />
       ) : (
-        <main className="home">
-          {workspacePath && !error && !isFetching && (
-            <div className="guidePrompt" role="status">
-              {selected?.locked ? (
-                <>
-                  Unlock this workspace to continue.
-                  <button onClick={() => open(selected)}>Unlock</button>
-                </>
-              ) : (
-                <>
-                  This link doesn’t match a single workspace in your account.
-                  Choose a workspace below.
-                </>
-              )}
-              <button onClick={home}>All workspaces</button>
+        <div className="scrollPage">
+          <main className="home">
+            {workspacePath && !error && !isFetching && (
+              <div className="guidePrompt" role="status">
+                {selected?.locked ? (
+                  <>
+                    Unlock this workspace to continue.
+                    <button onClick={() => open(selected)}>Unlock</button>
+                  </>
+                ) : (
+                  <>
+                    This link doesn’t match a single workspace in your account.
+                    Choose a workspace below.
+                  </>
+                )}
+                <button onClick={home}>All workspaces</button>
+              </div>
+            )}
+            {destination && (
+              <div className="guidePrompt" role="status">
+                Choose a workspace for {destination.replace("-", " ")}.
+                <button onClick={() => goTo("")}>Cancel</button>
+              </div>
+            )}
+            <div className="workspaceBanner">
+              <div>
+                <h1>Workspaces</h1>
+                <p>
+                  Explore table relationships and preview how changes affect
+                  your data.
+                </p>
+                <button className="primary" onClick={() => set(true)}>
+                  <Plus /> New workspace
+                </button>
+              </div>
+              <DataLayers />
             </div>
-          )}
-          {destination && (
-            <div className="guidePrompt" role="status">
-              Choose a workspace for {destination.replace("-", " ")}.
-              <button onClick={() => goTo("")}>Cancel</button>
+            <div className="line">
+              <h3>
+                Your workspaces <span className="count">{data.length}</span>
+              </h3>
+              <label className="search">
+                <Search />
+                <input
+                  placeholder="Search workspaces"
+                  aria-label="Search workspaces"
+                  value={filter}
+                  onChange={(e) => search(e.target.value)}
+                />
+              </label>
             </div>
-          )}
-          <div className="workspaceBanner">
-            <div>
-              <h1>Workspaces</h1>
-              <p>
-                Explore table relationships and preview how changes affect your
-                data.
-              </p>
-              <button className="primary" onClick={() => set(true)}>
-                <Plus /> New workspace
-              </button>
-            </div>
-            <DataLayers />
-          </div>
-          <div className="line">
-            <h3>
-              Your workspaces <span className="count">{data.length}</span>
-            </h3>
-            <label className="search">
-              <Search />
-              <input
-                placeholder="Search workspaces"
-                aria-label="Search workspaces"
-                value={filter}
-                onChange={(e) => search(e.target.value)}
-              />
-            </label>
-          </div>
-          <div className="cards">
-            {data
-              .filter((x) =>
-                x.name.toLowerCase().includes(filter.toLowerCase()),
-              )
-              .map((x) => (
-                <div key={x.id} className="workspaceCard">
-                  <button className="openWorkspace" onClick={() => open(x)}>
-                    <div className="line">
-                      {x.mode === "SANDBOX" ? <FlaskConical /> : <Database />}
-                      {x.mode !== "SANDBOX" && (
-                        <small className="tag">{x.mode}</small>
-                      )}
-                      {x.locked ? <LockKeyhole /> : <ArrowUpRight />}
-                    </div>
-                    <h3>{x.name}</h3>
-                    <small>
-                      {x.db || "PostgreSQL"} · {displayDate(x.created)}
-                    </small>
-                  </button>
-                  {cloud && (
-                    <button
-                      className="shareWorkspace"
-                      aria-label={"Share " + x.name}
-                      onClick={() => share(x)}
-                    >
-                      <Share2 />
-                      Share
+            <div className="cards">
+              {data
+                .filter((x) =>
+                  x.name.toLowerCase().includes(filter.toLowerCase()),
+                )
+                .map((x) => (
+                  <div key={x.id} className="workspaceCard">
+                    <button className="openWorkspace" onClick={() => open(x)}>
+                      <div className="line">
+                        {x.mode === "SANDBOX" ? <FlaskConical /> : <Database />}
+                        {x.mode !== "SANDBOX" && (
+                          <small className="tag">{x.mode}</small>
+                        )}
+                        {x.locked ? <LockKeyhole /> : <ArrowUpRight />}
+                      </div>
+                      <h3>{x.name}</h3>
+                      <small>
+                        {x.db || "PostgreSQL"} · {displayDate(x.created)}
+                      </small>
                     </button>
-                  )}
-                </div>
-              ))}
-          </div>
-          {error ? (
-            <LoadFailure
-              subject="workspaces"
-              error={error}
-              retry={refetch}
-              busy={isFetching}
-            />
-          ) : isFetching && !data.length ? (
-            <p role="status">Checking workspaces…</p>
-          ) : !data.length ? (
-            <div className="emptyWorkspace">
-              <Database />
-              <h2>Connect your first database</h2>
-              <p>
-                Use a read-only PostgreSQL account to inspect records. You can
-                also create an empty, isolated sandbox to design your own
-                tables.
-              </p>
-              <button className="primary" onClick={() => set(true)}>
-                Set up a workspace <ArrowUpRight />
-              </button>
+                    {cloud && (
+                      <button
+                        className="shareWorkspace"
+                        aria-label={"Share " + x.name}
+                        onClick={() => share(x)}
+                      >
+                        <Share2 />
+                        Share
+                      </button>
+                    )}
+                  </div>
+                ))}
             </div>
-          ) : filter &&
-            !data.some((x) =>
-              x.name.toLowerCase().includes(filter.toLowerCase()),
-            ) ? (
-            <p role="status">No workspaces match your search.</p>
-          ) : null}
-        </main>
+            {error ? (
+              <LoadFailure
+                subject="workspaces"
+                error={error}
+                retry={refetch}
+                busy={isFetching}
+              />
+            ) : isFetching && !data.length ? (
+              <p role="status">Checking workspaces…</p>
+            ) : !data.length ? (
+              <div className="emptyWorkspace">
+                <Database />
+                <h2>Connect your first database</h2>
+                <p>
+                  Use a read-only PostgreSQL account to inspect records. You can
+                  also create an empty, isolated sandbox to design your own
+                  tables.
+                </p>
+                <button className="primary" onClick={() => set(true)}>
+                  Set up a workspace <ArrowUpRight />
+                </button>
+              </div>
+            ) : filter &&
+              !data.some((x) =>
+                x.name.toLowerCase().includes(filter.toLowerCase()),
+              ) ? (
+              <p role="status">No workspaces match your search.</p>
+            ) : null}
+          </main>
+          <SiteFooter onImport={cloud ? () => share("import") : undefined} />
+        </div>
       )}
-      <SiteFooter onImport={cloud && !w ? () => share("import") : undefined} />
       {accountSettings && (
         <Modal
           title="Account settings"
@@ -1278,7 +1354,7 @@ function App() {
             ]);
             share(undefined);
             void refetch();
-            document.querySelector(".home")?.scrollTo({ top: 0 });
+            document.querySelector(".scrollPage")?.scrollTo({ top: 0 });
           }}
         />
       )}

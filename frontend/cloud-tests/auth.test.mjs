@@ -57,6 +57,26 @@ test("only a signed-in owner can use private workspace data", async () => {
   };
   assert.equal((await request("workspaces")).code, 401);
   assert.equal((await request("session")).body.canSignUp, true);
+  for (const [lane, path, body] of [
+    ["read", "session", null],
+    ["write", "auth/logout", {}],
+  ]) {
+    const key = createHash("sha256")
+      .update("api:" + lane + ":local")
+      .digest("hex");
+    await db(
+      "insert into dl_private.auth_limits values($1,999,now()+interval '40 seconds') on conflict(bucket) do update set attempts=999",
+      [key],
+    );
+    const limited = await request(path, body);
+    assert.equal(limited.code, 429);
+    assert.ok(Number(limited.headers["Retry-After"]) > 0);
+    await db(
+      "update dl_private.auth_limits set expires=now() where bucket=$1",
+      [key],
+    );
+    assert.equal((await request(path, body)).code, 200);
+  }
   for (const length of [4, 21])
     assert.equal(
       (

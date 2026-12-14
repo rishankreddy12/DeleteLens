@@ -288,6 +288,8 @@ export default async function handler(req, res) {
         "DeleteLens database request unavailable",
         String(e.code || "configuration").slice(0, 10),
       );
+    if (status === 429 && e.retryAfter)
+      res.setHeader("Retry-After", String(e.retryAfter));
     res.status(status).json({
       message: e.status
         ? e.message

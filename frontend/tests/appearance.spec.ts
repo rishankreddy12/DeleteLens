@@ -122,9 +122,10 @@ test("workspace artwork and navigation adapt to theme, motion and narrow screens
   await capture("light", 1200);
   await page.getByLabel("Toggle theme").click();
   await capture("small", 375);
-  await expect(
-    page.getByRole("contentinfo").getByText("Import database"),
-  ).toBeInViewport();
+  const footer = page.getByRole("contentinfo");
+  await expect(footer).not.toBeInViewport();
+  await footer.scrollIntoViewIfNeeded();
+  await expect(footer.getByText("Import database")).toBeInViewport();
   await page.getByRole("button", { name: "Share Campus Impact Lab" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Anyone");
@@ -145,7 +146,24 @@ test("workspace artwork and navigation adapt to theme, motion and narrow screens
     "none",
   );
   await page.getByText("Campus Impact Lab").click();
-  await expect(page).toHaveURL(/\/workspaces\/campus-impact-lab$/);
+  await expect(page).toHaveURL(
+    /\/workspaces\/campus-impact-lab\?tab=records&table=students$/,
+  );
+  await page.getByRole("button", { name: "courses", exact: true }).click();
+  for (const tab of ["Schema", "Impact", "History", "Records"]) {
+    await page.getByRole("button", { name: tab, exact: true }).click();
+    await expect(page).toHaveURL(
+      new RegExp("tab=" + tab.toLowerCase() + "&table=courses$"),
+    );
+    await page.reload();
+    await expect(
+      page.getByRole("button", { name: tab, exact: true }),
+    ).toHaveAttribute("aria-current", "page");
+    await expect(
+      page.getByRole("button", { name: "courses", exact: true }),
+    ).toHaveClass(/active/);
+  }
+  await page.getByRole("button", { name: "students", exact: true }).click();
   await page.reload();
   await expect(page.locator(".ambientPulse").first()).toHaveCSS(
     "animation-name",
@@ -153,9 +171,7 @@ test("workspace artwork and navigation adapt to theme, motion and narrow screens
   );
   await expect(page.getByRole("banner")).toContainText("Campus Impact Lab");
   await page.goBack();
-  await expect(
-    page.getByRole("heading", { name: "Workspaces", exact: true }),
-  ).toBeVisible();
+  await expect(page).toHaveURL(/tab=records&table=courses$/);
   await page.goForward();
   await expect(page.getByRole("banner")).toContainText("Campus Impact Lab");
   await page.getByLabel("Select row 1").click();
