@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Sign in · DeleteLens</title>
+    <link rel="stylesheet" href="/signin.css" />
+    <script defer src="/signin.js"></script>
+  </head>
+  <body>
+    <main>
+      <div class="brand">
+        <svg
+          width="32"
+          height="32"
+          viewBox="0 0 32 32"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          aria-hidden="true"
+        >
+          <path
+            d="M4 10 16 4 28 10 16 16Z M4 16 16 22 28 16 M4 22 16 28 28 22"
+          /></svg
+        >DeleteLens
+      </div>
+      <h1>Sign in to your workspace</h1>
+      <p>Access is restricted to the owner of this Windows installation.</p>
+      <form method="post" action="/session/login">
+        <input name="_csrf" type="hidden" />
+        <label
+          >Username<input
+            name="username"
+            value="owner"
+            readonly
+            autocomplete="username"
+        /></label>
+        <label
+          >Password<input
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            autofocus
+            required
+            maxlength="64"
+        /></label>
+        <p role="alert" hidden></p>
+        <button disabled>Sign in</button>
+      </form>
+      <details>
+        <summary>Where is my password?</summary>
+        <p>
+          Open <b>Owner password.cmd</b> in your DeleteLens project folder under
+          the Windows account that installed it.
+        </p>
+      </details>
+    </main>
+  </body>
+</html>

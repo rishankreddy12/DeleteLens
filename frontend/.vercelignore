@@ -1,0 +1,10 @@
+node_modules
+dist
+dist-cloud
+.env*
+cloud-tests
+public
+test-results
+playwright-report
+**/*.test.*
+**/*.log

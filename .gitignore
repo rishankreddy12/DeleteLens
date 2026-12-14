@@ -1,0 +1,14 @@
+node_modules/
+target/
+dist/
+.env
+*.log
+.local/
+test-results/
+playwright-report/
+.idea/
+*.class
+.vercel/
+.env.*
+!.env.example
+dist-cloud/

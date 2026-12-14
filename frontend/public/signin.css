@@ -1,0 +1,138 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background:
+    radial-gradient(ellipse at 10% 0, #e2f3ee, transparent 60%), #f4f7fa;
+  color: #162e39;
+  font:
+    15px/1.5 "Segoe UI",
+    sans-serif;
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  padding: 18px;
+}
+main {
+  width: min(430px, 100%);
+  border: 1px solid #dee6eb;
+  border-radius: 18px;
+  background: white;
+  padding: clamp(22px, 5vw, 38px);
+  box-shadow: 0 12px 50px #1535460c;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 21px;
+  letter-spacing: -1px;
+  font-weight: 700;
+}
+svg {
+  background: #08786c;
+  color: white;
+  padding: 4px;
+  border-radius: 9px;
+}
+h1 {
+  margin: 32px 0 6px;
+  font-size: 25px;
+  letter-spacing: -0.8px;
+}
+p {
+  color: #506775;
+  margin: 0 0 24px;
+}
+label,
+input,
+button {
+  display: block;
+  width: 100%;
+  font: inherit;
+}
+input,
+button {
+  margin: 7px 0 18px;
+  border: 1px solid #c5d2d7;
+  border-radius: 8px;
+  padding: 11px 13px;
+}
+input[readonly] {
+  background: #f5f8f9;
+}
+button {
+  background: #08786c;
+  color: #fff;
+  border: 0;
+  cursor: pointer;
+  font-weight: 600;
+}
+button:disabled {
+  opacity: 0.6;
+}
+summary {
+  cursor: pointer;
+  color: #11675e;
+}
+details p {
+  margin: 10px 0;
+}
+p[role="alert"] {
+  color: #a0272a;
+}
+
+button[aria-busy="true"] {
+  position: relative;
+  cursor: progress;
+  opacity: 1;
+}
+button[aria-busy="true"]::before,
+button[aria-busy="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+button[aria-busy="true"]::before {
+  background: var(--paper, #08786c);
+  border-radius: inherit;
+}
+button.primary[aria-busy="true"]::before {
+  background: #08786c;
+}
+button[aria-busy="true"]::after {
+  margin: auto;
+  width: 17px;
+  height: 17px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: dl-spin 700ms linear infinite;
+}
+@keyframes dl-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  button:enabled {
+    transition: translate 110ms ease-out;
+  }
+  button:enabled:active {
+    translate: 0 1px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button[aria-busy="true"]::after {
+    animation: none;
+    content: "•••";
+    border: none;
+    width: auto;
+    height: auto;
+    display: grid;
+    place-items: center;
+    letter-spacing: 2px;
+  }
+}
