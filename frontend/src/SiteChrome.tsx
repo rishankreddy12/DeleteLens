@@ -179,7 +179,7 @@ const guide: Card[] = [
     Table2,
     "Tables and records",
     "Sidebar → Create table",
-    "Choose columns and a primary key. In Records, use Add records to enter rows and Edit structure to change columns. Add relationship links a child column to its parent.",
+    "In Records, use Add records to enter rows. Open Edit structure to change columns with the form or choose Use SQL to review one ALTER TABLE or DROP TABLE statement before applying it. Add relationship links a child column to its parent.",
     "Open Records",
     "records",
   ],

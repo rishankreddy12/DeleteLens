@@ -1,4 +1,5 @@
 import { check, table, column, q, name, relation, actions } from "./schema.mjs";
+import { parseStructure } from "./worksheet.mjs";
 
 const allowed = [
   "integer",
@@ -41,6 +42,11 @@ export async function change(c, schema, cat, b) {
   );
   const t = table(cat, b.tableId);
   check(t.schema === schema && typeof b.apply === "boolean");
+  const sqlMode = b.operation === "sql";
+  if (sqlMode) {
+    const { sql, apply, count, confirm } = b;
+    b = { ...parseStructure(sql, cat, t), apply, count, confirm };
+  }
   const rel = relation(t);
   const prefix = "alter table " + rel + " ";
   const foreign = cat.relationships.filter(
@@ -219,10 +225,10 @@ export async function change(c, schema, cat, b) {
   await c.query("lock table " + rel + " in access exclusive mode");
   const count = (await c.query("select count(*)::text as n from only " + rel))
     .rows[0].n;
-  if (b.apply && confirm)
+  if (b.apply && (confirm || sqlMode))
     check(b.count === count, "Row count changed. Review again.", 409);
   await c.query("savepoint structure_review");
   for (const sql of statements) await c.query(sql);
   if (!b.apply) await c.query("rollback to savepoint structure_review");
-  return { message, confirm, count, applied: b.apply };
+  return { message, confirm, count, applied: b.apply, operation: b.operation };
 }

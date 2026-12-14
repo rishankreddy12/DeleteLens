@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { actions, api, type Catalog, type Table } from "./model";
 import { Modal } from "./Editors";
+import { SquareTerminal, TriangleAlert, SlidersHorizontal } from "lucide-react";
 
 const choices = {
   addColumn: "Add column",
@@ -21,6 +22,68 @@ type Review = {
   count: string;
   applied: boolean;
 };
+const quote = (name: string) => '"' + name.replaceAll('"', '""') + '"';
+function example(
+  table: string,
+  operation: string,
+  column: string,
+  fk?: string,
+  form?: FormData,
+) {
+  const prefix = "ALTER TABLE " + quote(table) + "\n  ";
+  const name = quote(String(form?.get("name") || "new_column"));
+  const type = String(form?.get("type") || "text");
+  const value = String(form?.get("initial") || "");
+  const literal = "'" + value.replaceAll("'", "''") + "'";
+  const col = quote(column);
+  switch (operation) {
+    case "primary":
+    case "rules":
+      return "";
+    case "renameTable":
+      return (
+        prefix + "RENAME TO " + (form?.get("name") ? name : '"new_table"') + ";"
+      );
+    case "renameColumn":
+      return prefix + "RENAME COLUMN " + col + " TO " + name + ";";
+    case "type":
+      return prefix + "ALTER COLUMN " + col + " TYPE " + type + ";";
+    case "required":
+      return (
+        prefix +
+        "ALTER COLUMN " +
+        col +
+        (form?.has("required") ? " SET" : " DROP") +
+        " NOT NULL;"
+      );
+    case "default":
+      return (
+        prefix +
+        "ALTER COLUMN " +
+        col +
+        (value ? " SET DEFAULT " + literal : " DROP DEFAULT") +
+        ";"
+      );
+    case "dropLink":
+      return prefix + "DROP CONSTRAINT " + quote(fk || "constraint_name") + ";";
+    case "dropColumn":
+      return prefix + "DROP COLUMN " + col + ";";
+    case "dropTable":
+      return "DROP TABLE " + quote(table) + ";";
+    default:
+      return (
+        prefix +
+        "ADD COLUMN " +
+        name +
+        " " +
+        type +
+        (value ? " DEFAULT " + literal : "") +
+        (form?.has("required") ? " NOT NULL" : "") +
+        (form?.has("unique") ? " UNIQUE" : "") +
+        ";"
+      );
+  }
+}
 
 export function differences(old: Catalog, next: Catalog) {
   const changes: string[] = [];
@@ -85,6 +148,12 @@ export default function Structure({
   const [fkId, pick] = useState(""),
     fk = refs.find((f) => f.id === fkId) ?? refs[0];
   const [field, setField] = useState("");
+  const [sqlMode, useSQL] = useState(false);
+  const [sql, write] = useState("");
+  const controls = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (review || error) controls.current?.scrollIntoView({ block: "nearest" });
+  }, [review, error]);
   const col = t.columns.find((c) => c.name === field) ?? t.columns[0];
   function reset() {
     setReview(undefined);
@@ -108,13 +177,17 @@ export default function Structure({
           if (busy) return;
           const data = new FormData(e.currentTarget);
           const payload = {
-            ...Object.fromEntries(data),
+            ...(sqlMode
+              ? { operation: "sql", sql }
+              : {
+                  ...Object.fromEntries(data),
+                  operation,
+                  required: data.has("required"),
+                  unique: data.has("unique"),
+                  keys: data.getAll("keys"),
+                }),
             tableId: id,
-            operation,
             fingerprint: cat.fingerprint,
-            required: data.has("required"),
-            unique: data.has("unique"),
-            keys: data.getAll("keys"),
             confirm: confirmation,
             count: review?.count,
             apply: !!review,
@@ -138,6 +211,48 @@ export default function Structure({
           }
         }}
       >
+        <div className="structureMode">
+          <div>
+            <strong>
+              {sqlMode ? "SQL structure editor" : "Use SQL for this change"}
+            </strong>
+            <small>
+              {sqlMode
+                ? "Review one statement for the selected table."
+                : "Write a statement or continue with the form."}
+            </small>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={(e) => {
+              if (!sqlMode && !sql)
+                write(
+                  example(
+                    t.name,
+                    operation,
+                    col.name,
+                    fk?.name,
+                    new FormData(e.currentTarget.form!),
+                  ),
+                );
+              useSQL(!sqlMode);
+              reset();
+            }}
+          >
+            {sqlMode ? (
+              <>
+                <SlidersHorizontal />
+                Use form
+              </>
+            ) : (
+              <>
+                <SquareTerminal />
+                Use SQL
+              </>
+            )}
+          </button>
+        </div>
         <fieldset disabled={busy} onChange={reset}>
           <label>
             Table
@@ -148,6 +263,7 @@ export default function Structure({
                 choose("addColumn");
                 pick("");
                 setField("");
+                write("");
               }}
             >
               {Object.values(cat.tables).map((x) => (
@@ -185,154 +301,233 @@ export default function Structure({
               </tbody>
             </table>
           </div>
-          <label>
-            Change
-            <select value={operation} onChange={(e) => choose(e.target.value)}>
-              {Object.entries(choices).map(([key, label]) => (
-                <option
-                  key={key}
-                  value={key}
-                  disabled={!refs.length && ["rules", "dropLink"].includes(key)}
-                >
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="structureFields" key={id + operation}>
-            {useCol && (
+          {sqlMode && (
+            <>
               <label>
-                Column
-                <select
-                  name="column"
-                  value={col.name}
-                  onChange={(e) => setField(e.target.value)}
-                >
-                  {t.columns.map((c) => (
-                    <option key={c.name}>{c.name}</option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {["renameTable", "addColumn", "renameColumn"].includes(
-              operation,
-            ) && (
-              <label>
-                New name
-                <input
+                Structure SQL
+                <textarea
+                  placeholder={example(t.name, "addColumn", col.name)}
+                  autoFocus
                   required
-                  name="name"
-                  maxLength={63}
-                  pattern="[a-zA-Z_][a-zA-Z0-9_]*"
-                  placeholder="Use letters, digits and underscores"
+                  spellCheck={false}
+                  maxLength={64000}
+                  value={sql}
+                  onChange={(e) => {
+                    write(e.target.value);
+                    reset();
+                  }}
+                  rows={3}
                 />
               </label>
-            )}
-            {["type", "addColumn"].includes(operation) && (
-              <label>
-                Data type
-                <select name="type">
-                  {[
-                    "text",
-                    "integer",
-                    "bigint",
-                    "numeric",
-                    "boolean",
-                    "date",
-                    "timestamp",
-                    "uuid",
-                    "varchar(100)",
-                  ].map((x) => (
-                    <option key={x}>{x}</option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {["default", "addColumn"].includes(operation) && (
-              <label>
-                Default value
-                <input
-                  name="initial"
-                  maxLength={500}
-                  placeholder={
-                    operation === "default"
-                      ? "Blank removes the current default"
-                      : "Optional literal value"
-                  }
-                />
-              </label>
-            )}
-            {["required", "addColumn"].includes(operation) && (
-              <label className="tick">
-                <input
-                  type="checkbox"
-                  key={col.name}
-                  name="required"
-                  defaultChecked={operation === "required" && col.required}
-                />
-                Required
-              </label>
-            )}
-            {operation === "addColumn" && (
-              <label className="tick">
-                <input type="checkbox" name="unique" />
-                Unique
-              </label>
-            )}
-            {operation === "primary" && (
-              <>
-                <small>
-                  Select key columns in table order. Existing values must be
-                  unique and non-null.
-                </small>
-                {t.columns.map((c) => (
-                  <label className="tick" key={c.name}>
-                    <input
-                      type="checkbox"
-                      name="keys"
-                      value={c.name}
-                      defaultChecked={t.pk.includes(c.name)}
-                    />
-                    {c.name}
-                  </label>
-                ))}
-              </>
-            )}
-            {link && fk && (
-              <>
-                <label>
-                  Relationship
-                  <select
-                    name="fk"
-                    value={fk.id}
-                    onChange={(e) => pick(e.target.value)}
-                  >
-                    {refs.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.from.join(", ")} → {cat.tables[f.parent].name}.
-                        {f.to.join(", ")}
+              <div className="sqlExamples">
+                <select
+                  aria-label="Load SQL template"
+                  value=""
+                  onChange={(e) => {
+                    write(example(t.name, e.target.value, col.name, fk?.name));
+                    reset();
+                  }}
+                >
+                  <option disabled value="">
+                    Load SQL template…
+                  </option>
+                  {Object.entries(choices)
+                    .filter(
+                      ([key]) =>
+                        !["primary", "rules"].includes(key) &&
+                        (key !== "dropLink" || fk),
+                    )
+                    .map(([key, label]) => (
+                      <option key={key} value={key}>
+                        {label}
                       </option>
+                    ))}
+                </select>
+                <small>
+                  Use the form to replace primary keys or edit foreign key
+                  rules.
+                </small>
+              </div>
+            </>
+          )}
+          <fieldset
+            disabled={sqlMode}
+            hidden={sqlMode}
+            className="structureForm"
+            onChange={() => write("")}
+          >
+            <label>
+              Change
+              <select
+                value={operation}
+                onChange={(e) => {
+                  choose(e.target.value);
+                  write("");
+                }}
+              >
+                {Object.entries(choices).map(([key, label]) => (
+                  <option
+                    key={key}
+                    value={key}
+                    disabled={
+                      !refs.length && ["rules", "dropLink"].includes(key)
+                    }
+                  >
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="structureFields" key={id + operation}>
+              {useCol && (
+                <label>
+                  Column
+                  <select
+                    name="column"
+                    value={col.name}
+                    onChange={(e) => setField(e.target.value)}
+                  >
+                    {t.columns.map((c) => (
+                      <option key={c.name}>{c.name}</option>
                     ))}
                   </select>
                 </label>
-                {operation === "rules" && (
-                  <div key={fk.id} className="structureFields">
-                    {(["action", "onUpdate"] as const).map((key) => (
-                      <label key={key}>
-                        {key === "action" ? "On delete" : "On update"}
-                        <select name={key} defaultValue={fk[key]}>
-                          {actions.map((a) => (
-                            <option key={a}>{a}</option>
-                          ))}
-                        </select>
-                      </label>
+              )}
+              {["renameTable", "addColumn", "renameColumn"].includes(
+                operation,
+              ) && (
+                <label>
+                  New name
+                  <input
+                    required
+                    name="name"
+                    maxLength={63}
+                    pattern="[a-zA-Z_][a-zA-Z0-9_]*"
+                    placeholder="Use letters, digits and underscores"
+                  />
+                </label>
+              )}
+              {["type", "addColumn"].includes(operation) && (
+                <label>
+                  Data type
+                  <select name="type">
+                    {[
+                      "text",
+                      "integer",
+                      "bigint",
+                      "numeric",
+                      "boolean",
+                      "date",
+                      "timestamp",
+                      "uuid",
+                      "varchar(100)",
+                    ].map((x) => (
+                      <option key={x}>{x}</option>
                     ))}
-                  </div>
-                )}
-              </>
-            )}
-          </div>
+                  </select>
+                </label>
+              )}
+              {["default", "addColumn"].includes(operation) && (
+                <label>
+                  Default value
+                  <input
+                    name="initial"
+                    maxLength={500}
+                    placeholder={
+                      operation === "default"
+                        ? "Blank removes the current default"
+                        : "Optional literal value"
+                    }
+                  />
+                </label>
+              )}
+              {["required", "addColumn"].includes(operation) && (
+                <label className="tick">
+                  <input
+                    type="checkbox"
+                    key={col.name}
+                    name="required"
+                    defaultChecked={operation === "required" && col.required}
+                  />
+                  Required
+                </label>
+              )}
+              {operation === "addColumn" && (
+                <label className="tick">
+                  <input type="checkbox" name="unique" />
+                  Unique
+                </label>
+              )}
+              {operation === "primary" && (
+                <>
+                  <small>
+                    Select key columns in table order. Existing values must be
+                    unique and non-null.
+                  </small>
+                  {t.columns.map((c) => (
+                    <label className="tick" key={c.name}>
+                      <input
+                        type="checkbox"
+                        name="keys"
+                        value={c.name}
+                        defaultChecked={t.pk.includes(c.name)}
+                      />
+                      {c.name}
+                    </label>
+                  ))}
+                </>
+              )}
+              {link && fk && (
+                <>
+                  <label>
+                    Relationship
+                    <select
+                      name="fk"
+                      value={fk.id}
+                      onChange={(e) => pick(e.target.value)}
+                    >
+                      {refs.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {f.from.join(", ")} → {cat.tables[f.parent].name}.
+                          {f.to.join(", ")}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {operation === "rules" && (
+                    <div key={fk.id} className="structureFields">
+                      {(["action", "onUpdate"] as const).map((key) => (
+                        <label key={key}>
+                          {key === "action" ? "On delete" : "On update"}
+                          <select name={key} defaultValue={fk[key]}>
+                            {actions.map((a) => (
+                              <option key={a}>{a}</option>
+                            ))}
+                          </select>
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </fieldset>
         </fieldset>
+        <div className="structureCaution">
+          <TriangleAlert aria-label="Warning" />
+          <div>
+            <strong>
+              {review
+                ? "Applying this change will modify the database structure."
+                : "This change may affect existing records and relationships."}
+            </strong>
+            <p>
+              {review
+                ? "Check the details below. Removed data cannot be restored here."
+                : "Review tests the change without saving it. Nothing is saved until you apply it."}
+            </p>
+          </div>
+        </div>
         {error && (
           <div role="alert" className="warning">
             {error}
@@ -358,14 +553,16 @@ export default function Structure({
             )}
           </div>
         )}
-        <div className="line">
+        <div className="line" ref={controls}>
           <button type="button" disabled={busy} onClick={close}>
             Cancel
           </button>
           <button
             className="primary"
             disabled={
-              busy || (!!review?.confirm && confirmation !== review.confirm)
+              busy ||
+              (sqlMode && !sql.trim()) ||
+              (!!review?.confirm && confirmation !== review.confirm)
             }
             aria-busy={busy}
           >

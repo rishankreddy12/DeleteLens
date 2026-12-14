@@ -164,3 +164,36 @@ test("structure review, commits, conflicts and dependency protection",async()=>{
  await run(drop,cat,true,{confirm:verified.confirm,count:verified.count})
  assert.deepEqual((await sql("select * from bookings")).results[0].rows,[["7","1"]])
 })
+
+test("structure SQL stays scoped, reviewed and dependency-aware",async()=>{
+ const w=await call("workspaces",{name:"Structure SQL "+randomUUID(),mode:"SANDBOX"})
+ const path="workspaces/"+w.id+"/"
+ const query=sql=>call(path+"worksheet",{sql})
+ await query('create table "Students"(id int primary key, name text); create table grades(id int primary key, student_id int references "Students"(id)); insert into "Students" values(1,\'Sam\')')
+ const schema=()=>call(path+"schema")
+ const initial=await schema()
+ const id=Object.values(initial.tables).find(t=>t.name==="Students").id
+ const review=async(sql,extra={})=>call(path+"schema/change",{operation:"sql",tableId:id,fingerprint:(await schema()).fingerprint,sql,apply:false,...extra})
+ const ddl="ALTER TABLE students ADD COLUMN city text DEFAULT 'O''Brien' NOT NULL;"
+ const result=await review(ddl)
+ assert.equal(result.count,"1")
+ assert.equal(initial.fingerprint,(await schema()).fingerprint)
+ await assert.rejects(review(ddl,{apply:true,count:"0"}),/Row count changed/)
+ await review(ddl,{apply:true,count:result.count})
+ assert.deepEqual((await query('SELECT city FROM students')).results[0].rows,[["O'Brien"]])
+ await assert.rejects(review("DROP TABLE grades"),/selected table/)
+ await assert.rejects(review("ALTER TABLE students DROP COLUMN city; DROP TABLE grades;"),/one supported/)
+ await assert.rejects(review("DROP TABLE students CASCADE"),/one supported/)
+ await assert.rejects(review("DROP TABLE students"))
+ await assert.rejects(review("ALTER TABLE students DROP COLUMN id"),/primary key/)
+ await assert.rejects(review("ALTER TABLE students ALTER COLUMN city SET DEFAULT now()"))
+ for(const command of ["RENAME COLUMN city TO town","ALTER COLUMN city DROP NOT NULL","ALTER COLUMN city SET DEFAULT 'Delhi'","ALTER COLUMN city DROP DEFAULT","ALTER COLUMN city TYPE varchar(100)","RENAME TO pupils"]){
+   await review('ALTER TABLE "Students" '+command)
+ }
+ const remove="ALTER TABLE students DROP COLUMN city"
+ const verified=await review(remove)
+ assert.equal(verified.confirm,"Students.city")
+ await assert.rejects(review(remove,{apply:true,count:"1"}),/exact name/)
+ await review(remove,{apply:true,count:"1",confirm:verified.confirm})
+ assert.deepEqual((await query("SELECT * FROM students")).results[0].rows,[["1","Sam"]])
+})

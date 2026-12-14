@@ -186,7 +186,7 @@ export async function dispatch(method, path, params, b, background, account) {
       if (result.applied)
         await c.query(
           "insert into dl_private.events(workspace,action) values($1,$2)",
-          [id, "schema/" + b.operation],
+            [id, "schema/" + result.operation],
         );
       return result;
     }

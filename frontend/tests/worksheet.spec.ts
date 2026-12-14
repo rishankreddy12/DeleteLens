@@ -84,11 +84,46 @@ test("table designer, spreadsheet paste and SQL results", async ({ page }) => {
   await click("Review change");
   await expect(modal).toContainText("2 existing rows");
   await modal.getByLabel("Default value").fill("Pune");
-  await expect(modal.getByText("Apply change")).toHaveCount(0);
+  await expect(modal.getByRole("button", { name: "Apply change" })).toHaveCount(
+    0,
+  );
   await click("Review change");
   await click("Apply change");
   await expect(modal).toBeHidden();
   await expect(page.locator("tbody")).toContainText("Pune");
+  await click("Edit structure");
+  await click("Use SQL");
+  const ddl = modal.getByLabel("Structure SQL");
+  await expect(ddl).toHaveValue(/ALTER TABLE "teams"/);
+  await expect(modal.getByLabel("Warning")).toBeVisible();
+  await ddl.fill("ALTER TABLE teams ADD COLUMN nickname text;");
+  await click("Review change");
+  await expect(modal).toContainText("Add nickname");
+  await ddl.fill("ALTER TABLE teams ADD COLUMN nickname text DEFAULT 'Team';");
+  await expect(modal.getByRole("button", { name: "Apply change" })).toHaveCount(
+    0,
+  );
+  await click("Review change");
+  await expect(modal).toContainText("will modify the database structure");
+  await expect(
+    modal.getByRole("button", { name: "Apply change" }),
+  ).toBeInViewport();
+  await page.setViewportSize({ width: 375, height: 740 });
+  await modal
+    .getByRole("button", { name: "Apply change" })
+    .scrollIntoViewIfNeeded();
+  expect(await modal.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await expect(modal.getByLabel("Warning")).toBeInViewport();
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await page.screenshot({
+    path: "test-results/structure-sql.png",
+    animations: "disabled",
+  });
+  await click("Apply change");
+  await expect(modal).toBeHidden();
+  await expect(page.locator("thead")).toContainText("nickname");
   await call(
     "POST",
     "workspaces/" + w.id + "/worksheet",

@@ -2,7 +2,7 @@ import { simulate } from "./impact.mjs";
 import { catalog, check, column, edit, q, relation, table } from "./schema.mjs";
 
 // Parse the whole script before running it. No user-entered SQL is sent to pg.
-export function parse(sql) {
+function reader(sql) {
   check(
     typeof sql === "string" && sql.length <= 64000,
     "Enter up to 64,000 characters.",
@@ -56,6 +56,145 @@ export function parse(sql) {
     check(new Set(names).size === names.length, "Duplicate column name.");
     return names;
   }
+  function dataType() {
+    const kind = id();
+    if (kind === "int") return "integer";
+    if (kind === "bool") return "boolean";
+    if (kind === "varchar") {
+      need("(");
+      need("100");
+      need(")");
+      return "varchar(100)";
+    }
+    return kind;
+  }
+  return {
+    tokens,
+    take,
+    need,
+    id,
+    lookup,
+    literal,
+    list,
+    unique,
+    dataType,
+    get pos() {
+      return pos;
+    },
+    next: () => tokens[pos++],
+  };
+}
+
+function resolve(names, n) {
+  check(typeof n === "string", "Invalid identifier.");
+  if (n.startsWith('"')) return n.slice(1);
+  const matches = names.filter(
+    (name) => name.toLowerCase() === n.toLowerCase(),
+  );
+  check(
+    matches.length <= 1,
+    "Ambiguous name. Use double quotes to match the exact spelling.",
+  );
+  return matches[0] ?? n;
+}
+
+// Convert a single DDL statement into the same restricted operations as the form.
+export function parseStructure(sql, cat, t) {
+  const r = reader(sql);
+  const { take, need, id, lookup, literal, dataType } = r;
+  const drop = take("DROP");
+  if (!drop) need("ALTER");
+  need("TABLE");
+  check(
+    resolve(
+      Object.values(cat.tables).map((x) => x.name),
+      lookup(),
+    ) === t.name,
+    "The SQL must target the selected table.",
+  );
+  const field = () =>
+    resolve(
+      t.columns.map((c) => c.name),
+      lookup(),
+    );
+  const value = () => {
+    const v = literal();
+    check(v !== null && v !== "", "Use a nonempty literal or DROP DEFAULT.");
+    return v;
+  };
+  function operation() {
+    if (drop) {
+      take("RESTRICT");
+      return { operation: "dropTable" };
+    }
+    if (take("RENAME")) {
+      if (take("TO")) return { operation: "renameTable", name: id() };
+      take("COLUMN");
+      const column = field();
+      need("TO");
+      return { operation: "renameColumn", column, name: id() };
+    }
+    if (take("ADD")) {
+      take("COLUMN");
+      const change = {
+        operation: "addColumn",
+        name: id(),
+        type: dataType(),
+        initial: "",
+      };
+      while (true) {
+        if (take("DEFAULT")) {
+          check(change.initial === "", "Duplicate default.");
+          change.initial = value();
+        } else if (take("NOT")) {
+          need("NULL");
+          change.required = true;
+        } else if (take("UNIQUE")) change.unique = true;
+        else break;
+      }
+      return change;
+    }
+    if (take("DROP")) {
+      if (take("CONSTRAINT")) {
+        const outgoing = cat.relationships.filter((f) => f.child === t.id);
+        const name = resolve(
+          outgoing.map((f) => f.name),
+          lookup(),
+        );
+        const fk = outgoing.find((f) => f.name === name);
+        check(fk, "Select an outgoing foreign key constraint.");
+        take("RESTRICT");
+        return { operation: "dropLink", fk: fk.id };
+      }
+      take("COLUMN");
+      const column = field();
+      take("RESTRICT");
+      return { operation: "dropColumn", column };
+    }
+    need("ALTER");
+    take("COLUMN");
+    const column = field();
+    if (take("TYPE")) return { operation: "type", column, type: dataType() };
+    const set = take("SET");
+    if (!set) need("DROP");
+    if (take("DEFAULT"))
+      return { operation: "default", column, initial: set ? value() : "" };
+    need("NOT");
+    need("NULL");
+    return { operation: "required", column, required: set };
+  }
+  const change = operation();
+  take(";");
+  check(
+    r.pos === r.tokens.length,
+    "Enter one supported structure change at a time. Remove extra clauses or statements.",
+  );
+  return change;
+}
+
+export function parse(sql) {
+  const r = reader(sql);
+  const { tokens, take, need, id, lookup, literal, list, unique, dataType } = r;
   function reference(from) {
     need("REFERENCES");
     const parent = lookup(),
@@ -100,15 +239,7 @@ export function parse(sql) {
           refs.push(reference(list(id)));
           return;
         }
-        const f = { name: id(), type: id() };
-        if (f.type === "int") f.type = "integer";
-        if (f.type === "bool") f.type = "boolean";
-        if (f.type === "varchar") {
-          need("(");
-          need("100");
-          need(")");
-          f.type = "varchar(100)";
-        }
+        const f = { name: id(), type: dataType() };
         while (true) {
           if (take("PRIMARY")) {
             need("KEY");
@@ -124,7 +255,7 @@ export function parse(sql) {
               f.initial !== "" && f.initial !== null,
               "Use a nonempty default literal.",
             );
-          } else if (tokens[pos]?.toUpperCase() === "REFERENCES")
+          } else if (tokens[r.pos]?.toUpperCase() === "REFERENCES")
             refs.push(reference([f.name]));
           else break;
         }
@@ -149,8 +280,8 @@ export function parse(sql) {
       if (!cascade) take("RESTRICT");
       return { kind: "TRUNCATE", name, cascade };
     }
-    if (["UPDATE", "DELETE"].includes(tokens[pos]?.toUpperCase())) {
-      const kind = tokens[pos++].toUpperCase();
+    if (["UPDATE", "DELETE"].includes(tokens[r.pos]?.toUpperCase())) {
+      const kind = r.next().toUpperCase();
       if (kind === "DELETE") need("FROM");
       const name = lookup(),
         set = [];
@@ -175,7 +306,7 @@ export function parse(sql) {
     if (take("INSERT")) {
       need("INTO");
       const name = lookup(),
-        cols = tokens[pos] === "(" ? unique(list(lookup)) : null;
+        cols = tokens[r.pos] === "(" ? unique(list(lookup)) : null;
       need("VALUES");
       const rows = [];
       do {
@@ -210,7 +341,7 @@ export function parse(sql) {
       if (!desc) take("ASC");
     }
     if (take("LIMIT")) {
-      limit = Number(tokens[pos++]);
+      limit = Number(r.next());
       check(
         Number.isInteger(limit) && limit > 0 && limit <= 100,
         "LIMIT must be 1–100.",
@@ -219,10 +350,10 @@ export function parse(sql) {
     return { kind: "select", name, cols, where, order, desc, limit };
   }
   const commands = [];
-  while (pos < tokens.length) {
+  while (r.pos < tokens.length) {
     check(commands.length < 20, "Run up to 20 statements at once.");
     commands.push(statement());
-    if (pos < tokens.length) need(";");
+    if (r.pos < tokens.length) need(";");
   }
   check(commands.length, "Enter CREATE TABLE, INSERT INTO or SELECT.");
   return commands;
@@ -230,18 +361,6 @@ export function parse(sql) {
 
 export async function worksheet(c, schema, cat, b) {
   check(schema, "Only available in a sandbox.", 403);
-  const resolve = (names, n) => {
-    check(typeof n === "string", "Invalid identifier.");
-    if (n.startsWith('"')) return n.slice(1);
-    const matches = names.filter(
-      (name) => name.toLowerCase() === n.toLowerCase(),
-    );
-    check(
-      matches.length <= 1,
-      "Ambiguous name. Use double quotes to match the exact spelling.",
-    );
-    return matches[0] ?? n;
-  };
   const find = (n, exact = false) => {
     const tables = Object.values(cat.tables);
     const name = exact

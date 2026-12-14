@@ -739,6 +739,90 @@ section:has(.structure) {
 .structure .gridbox {
   max-height: 20vh;
 }
+.structure .structureForm[hidden] {
+  display: none;
+}
+.structureMode,
+.structureCaution,
+.sqlExamples {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.structureMode,
+.structureCaution {
+  border: 1px solid var(--line);
+  background: var(--tint);
+  padding: 14px 16px;
+  border-radius: 13px;
+}
+.structureMode {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.structureMode small {
+  display: block;
+  margin-top: 3px;
+}
+.structureMode button {
+  flex: none;
+}
+.structure textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 100px;
+  background: var(--bg);
+  color: var(--ink);
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font:
+    14px/1.6 Consolas,
+    monospace;
+  tab-size: 2;
+}
+.sqlExamples {
+  flex-wrap: wrap;
+}
+.sqlExamples > * {
+  flex: 1 1 190px;
+}
+.structureCaution {
+  align-items: flex-start;
+  background: #fff7df;
+  color: #79440b;
+  border-color: #e6bb64;
+}
+.dark .structureCaution {
+  background: #302312;
+  color: #ffd58c;
+  border-color: #835c26;
+}
+.structureCaution svg {
+  flex: none;
+  margin-top: 2px;
+}
+.structureCaution p {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: inherit;
+}
+.structure > .line {
+  margin: 0;
+  justify-content: flex-end;
+}
+@media (max-width: 520px) {
+  section:has(.structure) {
+    padding: 16px;
+  }
+  .structureMode button {
+    width: 100%;
+  }
+  .structureMode,
+  .structureCaution {
+    padding: 12px;
+  }
+}
 .structure td,
 .structure th {
   padding: 8px 12px;
