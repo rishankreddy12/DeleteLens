@@ -254,6 +254,80 @@ test("only a signed-in owner can use private workspace data", async () => {
   );
   assert.equal((await importCode(lastCode)).code, 404);
   assert.equal((await request(copy + "/schema", null, different)).code, 200);
+  const remove = "workspaces/" + id + "/delete";
+  assert.equal(
+    (await request(remove, { confirmation: "Private" }, different)).code,
+    404,
+  );
+  assert.equal(
+    (await request(remove, { confirmation: "wrong" }, cookie)).code,
+    409,
+  );
+  const current = (await request("workspaces", null, cookie)).body.find(
+    (x) => x.id === id,
+  );
+  await db(
+    "insert into dl_private.history(id,workspace,kind,body) values($1,$2,'preview','{}')",
+    [randomUUID(), id],
+  );
+  assert.equal(
+    (await request(remove, { confirmation: current.name }, cookie)).code,
+    200,
+  );
+  for (const table of ["history", "events", "schema_shares"])
+    assert.equal(
+      (
+        await db("select 1 from dl_private." + table + " where workspace=$1", [
+          id,
+        ])
+      ).rowCount,
+      0,
+    );
+  const exists = async (id) =>
+    (
+      await db("select 1 from pg_namespace where nspname=$1", [
+        "dl_" + id.replaceAll("-", ""),
+      ])
+    ).rowCount;
+  assert.equal(await exists(id), 0);
+  assert.equal((await request(copy + "/schema", null, different)).code, 200);
+  const removal = {
+    confirmation: "other@example.com",
+    password: credentials.password,
+  };
+  assert.equal((await request("auth/delete", removal, cookie)).code, 400);
+  assert.equal(
+    (await request("auth/delete", { ...removal, password: "wrong" }, different))
+      .code,
+    403,
+  );
+  assert.equal(await exists(shared.body.id), 1);
+  const extra = await request("auth/login", {
+    email: removal.confirmation,
+    password: removal.password,
+  });
+  const deleted = await request("auth/delete", removal, different);
+  assert.equal(deleted.code, 200);
+  assert.match(deleted.headers["Set-Cookie"], /Max-Age=0/);
+  assert.equal(await exists(shared.body.id), 0);
+  assert.equal(
+    (
+      await request(
+        "workspaces",
+        null,
+        extra.headers["Set-Cookie"].split(";")[0],
+      )
+    ).code,
+    401,
+  );
+  assert.equal(
+    (
+      await db("select 1 from dl_private.accounts where email=$1", [
+        removal.confirmation,
+      ])
+    ).rowCount,
+    0,
+  );
   assert.equal((await request("auth/logout", {}, cookie)).code, 200);
   assert.equal((await request("workspaces", null, cookie)).code, 401);
   assert.equal(
@@ -271,5 +345,23 @@ test("only a signed-in owner can use private workspace data", async () => {
   );
   await db("update dl_private.sessions set expires=now()-interval '1 minute'");
   assert.equal((await request("workspaces", null, second)).code, 401);
+  const ownerAgain = await request("auth/login", credentials);
+  const ownerCookie = ownerAgain.headers["Set-Cookie"].split(";")[0];
+  assert.equal(
+    (
+      await request(
+        "auth/delete",
+        { confirmation: "owner@example.com", password: credentials.password },
+        ownerCookie,
+      )
+    ).code,
+    200,
+  );
+  const fresh = await request("auth/login", minimum);
+  const newSession = fresh.headers["Set-Cookie"].split(";")[0];
+  assert.equal(
+    (await request("auth/claim", { code: secret }, newSession)).code,
+    403,
+  );
   assert.equal((await request("session")).body.canSignUp, true);
 });

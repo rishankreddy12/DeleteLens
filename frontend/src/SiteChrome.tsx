@@ -1,108 +1,30 @@
-import { useRef, type ReactNode } from "react";
-import { BookOpen, ChevronRight, Layers, Download, X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import {
+  BookOpen,
+  ChevronRight,
+  Layers,
+  Download,
+  ArrowUpRight,
+  ArrowLeft,
+  Database,
+  Network,
+  History,
+  ScanEye,
+  Maximize2,
+  Table2,
+  Settings,
+  Share2,
+  SquareTerminal,
+  LockKeyhole,
+  KeyRound,
+  Trash2,
+  FileJson,
+  ShieldCheck,
+  CircleHelp,
+  GitBranch,
+  UserRound,
+} from "lucide-react";
 import { cloud } from "./model";
-
-const topics = {
-  "Quick guide": (
-    <>
-      <h3>1. Open a workspace</h3>
-      <p>
-        Choose a workspace or create one. Add tables and records, then open
-        Schema to see how the tables connect.
-      </p>
-      <h3>2. Preview a deletion</h3>
-      <p>
-        In Records, select one or more rows and choose Preview deletion. The
-        preview leaves your records unchanged.
-      </p>
-      <h3>3. Follow the red arrows</h3>
-      <p>
-        Each step highlights one level of dependencies. Select a node for
-        details. If the deletion is blocked, the paths show potential changes
-        only.
-      </p>
-      {cloud && (
-        <>
-          <h3>4. Share a structure</h3>
-          <p>
-            Choose Share on a workspace card. The recipient can use Import
-            database to create an independent copy with empty tables.
-          </p>
-        </>
-      )}
-    </>
-  ),
-  About: (
-    <>
-      <p>
-        DeleteLens helps you explore PostgreSQL relationships and check which
-        records a change could affect.
-      </p>
-      <p>
-        Compare deletion rules, trace dependencies and review past previews.
-        Check any warnings about unsupported behavior before relying on a
-        result.
-      </p>
-    </>
-  ),
-  Privacy: cloud ? (
-    <>
-      <h3>Your account</h3>
-      <p>
-        DeleteLens stores your email address and a salted password hash. Your
-        browser uses a session cookie to keep you signed in. Sign out on shared
-        devices.
-      </p>
-      <h3>Workspace data</h3>
-      <p>
-        Workspaces and preview history are linked to your account. Reports can
-        contain record identifiers.
-      </p>
-      <h3>Sharing</h3>
-      <p>
-        Anyone signed in with a valid share code can copy the structure,
-        including supported literal defaults. Records and history stay private.
-        Revoking a code prevents new imports. Existing copies remain available
-        to their owners.
-      </p>
-    </>
-  ) : (
-    <p>
-      This installation runs locally. Preview reports can include record
-      identifiers. Keep exported files and backups private, and sign out when
-      you finish.
-    </p>
-  ),
-};
-
-function Info({ topic }: { topic: keyof typeof topics }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const guide = topic === "Quick guide";
-  return (
-    <>
-      <button
-        className={guide ? "guideLink" : "footerLink"}
-        aria-haspopup="dialog"
-        aria-label={topic}
-        title={topic}
-        onClick={() => dialog.current?.showModal()}
-      >
-        {guide && <BookOpen aria-hidden="true" />}
-        <span>{topic}</span>
-      </button>
-      <dialog className="siteDialog" aria-label={topic} ref={dialog}>
-        <div className="line">
-          <h2>{topic === "About" ? "About DeleteLens" : topic}</h2>
-          <button aria-label="Close" onClick={() => dialog.current?.close()}>
-            <X />
-          </button>
-        </div>
-        {topics[topic]}
-      </dialog>
-    </>
-  );
-}
-
 export function SiteHeader({
   home,
   workspace,
@@ -149,7 +71,15 @@ export function SiteHeader({
         </nav>
       )}
       <div className="siteActions">
-        <Info topic="Quick guide" />
+        <a
+          className="guideLink"
+          href="#/how-to-use"
+          title="How to use"
+          aria-label="How to use"
+        >
+          <BookOpen aria-hidden="true" />
+          <span>How to use</span>
+        </a>
         {children}
       </div>
     </header>
@@ -161,8 +91,12 @@ export function SiteFooter({ onImport }: { onImport?: () => void }) {
     <footer className="siteFooter">
       <small>© {new Date().getFullYear()} DeleteLens</small>
       <nav aria-label="Information">
-        <Info topic="About" />
-        <Info topic="Privacy" />
+        <a className="footerLink" href="#/about">
+          About
+        </a>
+        <a className="footerLink" href="#/privacy">
+          Privacy
+        </a>
       </nav>
       {onImport && (
         <button className="importWorkspace primary" onClick={onImport}>
@@ -171,5 +105,327 @@ export function SiteFooter({ onImport }: { onImport?: () => void }) {
         </button>
       )}
     </footer>
+  );
+}
+
+const home = "workspaces";
+type Card = [typeof Layers, string, string, string, string, string];
+const guide: Card[] = [
+  [
+    Database,
+    "New workspace",
+    "Workspaces → New workspace",
+    "Give your database a name. Start with empty tables or, if configured, select a read-only connection.",
+    "Create a workspace",
+    "new",
+  ],
+  [
+    Table2,
+    "Tables and records",
+    "Sidebar → Create table",
+    "Choose columns and a primary key. In Records, use Add records to enter rows and Edit structure to change columns. Add relationship links a child column to its parent.",
+    "Open Records",
+    "records",
+  ],
+  [
+    Network,
+    "Explore the schema",
+    "Workspace → Schema",
+    "See which tables depend on each other. Use Sync schema in the sidebar after a structure change to refresh the diagram.",
+    "Open Schema",
+    "schema",
+  ],
+  [
+    ScanEye,
+    "Preview a deletion",
+    "Records → Preview deletion",
+    "Select rows by their checkboxes. The preview follows foreign keys without changing records. A blocking rule means the deletion cannot commit.",
+    "Choose records",
+    "records",
+  ],
+  [
+    GitBranch,
+    "Read the impact graph",
+    "Impact → Dependency paths",
+    "Red arrows show effects one level at a time. Select a node for details. Open What-if comparison to test different rules without changing the schema.",
+    "Open Impact",
+    "impact",
+  ],
+  [
+    Maximize2,
+    "Inspect a large graph",
+    "Impact → Full screen",
+    "Expand the dependency diagram to follow longer paths. Switch to Group by table for a summary, or filter by action or table. Press Escape to leave full screen.",
+    "View impact",
+    "impact",
+  ],
+  ...(cloud
+    ? ([
+        [
+          SquareTerminal,
+          "SQL editor",
+          "Sidebar → SQL editor",
+          "In an editable workspace, run supported CREATE, INSERT and SELECT statements. Enter one UPDATE, DELETE or TRUNCATE to preview its impact. Successful CREATE and INSERT statements change the workspace.",
+          "Open SQL editor",
+          "sql",
+        ],
+      ] as Card[])
+    : []),
+  [
+    History,
+    "Review previous results",
+    "Workspace → History",
+    "Open a saved preview to inspect its snapshot. Run a new preview if the data has changed. Use JSON in the report to download a copy.",
+    "Open History",
+    "history",
+  ],
+  ...(cloud
+    ? ([
+        [
+          Share2,
+          "Share a structure",
+          "Workspaces → Share",
+          "Choose Share on a workspace card and generate a code. Anyone signed in with the code can import the structure for 24 hours. Revoke the code to stop new imports.",
+          "Find a workspace",
+          home,
+        ],
+        [
+          Download,
+          "Import a database",
+          "Workspaces → Bottom right",
+          "Choose Import database, paste the code and name your copy. Its tables start empty. Changes to your copy stay separate from the original.",
+          "Import database",
+          "import",
+        ],
+      ] as Card[])
+    : []),
+  [
+    Settings,
+    "Workspace settings",
+    "Sidebar → Settings",
+    "Rename the open workspace and review preview limits." +
+      (cloud
+        ? " To remove it, open Danger zone and confirm the workspace name."
+        : ""),
+    "Open workspace settings",
+    "workspace-settings",
+  ],
+  ...(cloud
+    ? ([
+        [
+          UserRound,
+          "Account settings",
+          "Header → Account settings",
+          "Use the person icon to check your signed-in email or permanently delete your account and all its workspaces. Use Sign out to end only this session.",
+          "Account settings",
+          "settings",
+        ],
+      ] as Card[])
+    : []),
+];
+const about: Card[] = [
+  [
+    Network,
+    "See the connections",
+    "Schema",
+    "DeleteLens maps PostgreSQL foreign keys so you can see how records in one table relate to another. Start by exploring a workspace’s schema.",
+    "Explore workspaces",
+    home,
+  ],
+  [
+    GitBranch,
+    "Follow a change",
+    "Impact",
+    "Deleting a student could remove enrollments, update advising notes or be blocked by an outstanding loan. The graph shows how each rule affects that outcome.",
+    "Learn how to preview",
+    "how-to-use",
+  ],
+  [
+    CircleHelp,
+    "Know the limits",
+    "Preview scope",
+    "Results use a snapshot and supported foreign key rules. Triggers, later edits and unsupported behavior can change the outcome. Review warnings before acting on a preview.",
+    "Read the guide",
+    "how-to-use",
+  ],
+  [
+    ShieldCheck,
+    "Control access",
+    "Privacy",
+    "Review the data used in reports, what stays private and how to manage access to your workspace structures.",
+    "Read about privacy",
+    "privacy",
+  ],
+];
+const privacy: Card[] = cloud
+  ? [
+      [
+        KeyRound,
+        "Sign-in and sessions",
+        "Account data",
+        "DeleteLens stores your email and a salted scrypt password hash. A secure, HTTP-only cookie keeps you signed in for up to 12 hours. Sign out on shared devices. Temporary request limits help prevent repeated login attempts.",
+        "Account settings",
+        "settings",
+      ],
+      [
+        Database,
+        "Workspace data",
+        "Managed PostgreSQL",
+        "Your tables, records and saved reports are associated with your account. Configured external sources are read-only. Preview reports can include record identifiers and affected values.",
+        "View workspaces",
+        home,
+      ],
+      [
+        Share2,
+        "Share codes",
+        "24-hour access",
+        "Anyone signed in with a valid code can import table and column names, relationships and supported defaults. Review defaults for sensitive values. Rows and reports stay private. Revoking a code leaves existing copies intact.",
+        "Manage sharing",
+        home,
+      ],
+      [
+        FileJson,
+        "Downloads and preferences",
+        "On your device",
+        "Exported JSON may contain identifiers. Keep these files private. This browser stores your theme preference and a random signal that updates other tabs when your account changes.",
+        "How to use",
+        "how-to-use",
+      ],
+      [
+        Trash2,
+        "Delete a workspace",
+        "Workspace settings → Danger zone",
+        "Removing a workspace deletes its stored data, history and share code. It leaves the external source and other users’ imported copies intact.",
+        "Workspace settings",
+        "workspace-settings",
+      ],
+      [
+        LockKeyhole,
+        "Delete your account",
+        "Account settings → Danger zone",
+        "Deletion removes your login, ends all sessions and deletes your workspaces from the active database. Previously exported files and imported copies remain. Provider backups may persist until they expire.",
+        "Account settings",
+        "settings",
+      ],
+    ]
+  : [
+      [
+        LockKeyhole,
+        "Local access",
+        "Windows installation",
+        "The local installation uses the owner login. Sign out after use and keep database backups private.",
+        "Workspaces",
+        home,
+      ],
+      [
+        FileJson,
+        "Preview reports",
+        "Local data",
+        "Reports can include record identifiers. Store exported files securely and lock connections when finished.",
+        "How to use",
+        "how-to-use",
+      ],
+    ];
+
+const pages = {
+  about: [
+    "About DeleteLens",
+    "Explore PostgreSQL dependencies and see what a change could affect before you make it.",
+    about,
+  ],
+  privacy: [
+    "Privacy",
+    "Understand what DeleteLens stores, what you can share and how to manage your data.",
+    privacy,
+  ],
+  "how-to-use": [
+    "How to use",
+    "Each card shows where to find a tool and how to use it. Sign in to follow a link to your workspace.",
+    guide,
+  ],
+} as const;
+
+export function useDestination() {
+  const [route, change] = useState(() => location.hash.slice(2));
+  useEffect(() => {
+    const sync = () => change(location.hash.slice(2));
+    window.addEventListener("hashchange", sync);
+    sync();
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
+  return route;
+}
+
+export function Information({ children }: { children: ReactNode }) {
+  const route = useDestination();
+  const page = Object.hasOwn(pages, route)
+    ? pages[route as keyof typeof pages]
+    : null;
+  useEffect(() => {
+    if (!page) return;
+    const old = document.title;
+    document.title = page[0] + " · DeleteLens";
+    document
+      .querySelector<HTMLElement>(".infoBody h1")
+      ?.focus({ preventScroll: true });
+    return () => {
+      document.title = old;
+    };
+  }, [page]);
+  return (
+    <>
+      <div hidden={!!page}>{children}</div>
+      {page && (
+        <div
+          key={route}
+          className={
+            localStorage.theme === "light"
+              ? "app infoPage"
+              : "app dark infoPage"
+          }
+        >
+          <SiteHeader>
+            <a className="backHome" href="#">
+              <ArrowLeft />
+              Back to app
+            </a>
+          </SiteHeader>
+          <main className="infoBody">
+            <div className="infoWrap">
+              <nav aria-label="Learn about DeleteLens">
+                {Object.entries(pages).map(([id, [title]]) => (
+                  <a
+                    key={id}
+                    href={"#/" + id}
+                    aria-current={route === id ? "page" : undefined}
+                  >
+                    {id === "about" ? "About" : title}
+                  </a>
+                ))}
+              </nav>
+              <h1 tabIndex={-1}>{page[0]}</h1>
+              <p>{page[1]}</p>
+              <div className="infoGrid">
+                {page[2].map(([Icon, title, where, body, label, target]) => (
+                  <article key={title}>
+                    <div className="infoIcon">
+                      <Icon aria-hidden="true" />
+                    </div>
+                    <h2>{title}</h2>
+                    <small>{where}</small>
+                    <p>{body}</p>
+                    <a href={"#/" + target}>
+                      {label}
+                      <ArrowUpRight aria-hidden="true" />
+                    </a>
+                  </article>
+                ))}
+              </div>
+            </div>
+          </main>
+          <SiteFooter />
+        </div>
+      )}
+    </>
   );
 }

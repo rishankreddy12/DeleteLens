@@ -108,6 +108,7 @@ export function initialize() {
    id uuid primary key,email text not null unique,password_hash text not null,
    owner boolean not null default false,created timestamptz not null default now());
  create unique index if not exists dl_one_legacy_owner on dl_private.accounts(owner) where owner;
+ create table if not exists dl_private.legacy_claim(used boolean primary key check(used));
  create table if not exists dl_private.sessions(
    token_hash text primary key,account uuid not null references dl_private.accounts on delete cascade,
    expires timestamptz not null);
@@ -132,6 +133,33 @@ export function initialize() {
 export const db = (sql, args) => pool(null).query(sql, args);
 export const schemaOf = (w) =>
   w.mode === "SANDBOX" ? "dl_" + w.id.replaceAll("-", "") : null;
+
+// Only schema names derived from locked, owned database rows reach the DDL.
+export async function removeOwned(c, accountId, workspaceId, confirmation) {
+  const { rows } = await c.query(
+    "select id,mode,name from dl_private.workspaces where account_id=$1 and ($2::uuid is null or id=$2) order by id for update",
+    [accountId, workspaceId],
+  );
+  if (workspaceId !== null) {
+    check(rows.length === 1, "Workspace not found.", 404);
+    check(
+      rows[0].name === confirmation,
+      "Enter the current workspace name exactly.",
+      409,
+    );
+  }
+  for (const w of rows) {
+    const schema = schemaOf(w);
+    if (schema)
+      await c.query("drop schema if exists " + q(schema) + " cascade");
+    await c.query("delete from dl_private.history where workspace=$1", [w.id]);
+    await c.query("delete from dl_private.events where workspace=$1", [w.id]);
+    await c.query(
+      "delete from dl_private.workspaces where id=$1 and account_id=$2",
+      [w.id, accountId],
+    );
+  }
+}
 export async function create(b, account) {
   const id = randomUUID();
   const source = b.mode === "CONNECTED" ? b.source : null;

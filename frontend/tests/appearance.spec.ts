@@ -97,11 +97,12 @@ test("workspace artwork and navigation adapt to theme, motion and narrow screens
   await page.goto("/");
   await expect(page.getByRole("banner")).toBeVisible();
   await expect(page.getByRole("contentinfo")).toBeVisible();
-  for(const name of ["Quick guide","About","Privacy"]){
-    await page.getByRole("button",{name,exact:true}).click();
-    const info=page.getByRole("dialog",{name,exact:true});
+  for (const name of ["How to use", "About", "Privacy"]) {
+    await page.getByRole("link", { name, exact: true }).click();
+    const info = page.getByRole("heading", { level: 1, name });
     await expect(info).toBeVisible();
-    await page.keyboard.press("Escape");
+    await capture(name.replaceAll(" ", ""), name === "Privacy" ? 375 : 1200);
+    await page.getByRole("link", { name: "Back to app" }).click();
     await expect(info).toBeHidden();
   }
   await expect(page.getByText("Private workspaces")).toHaveCount(0);
@@ -116,7 +117,9 @@ test("workspace artwork and navigation adapt to theme, motion and narrow screens
   await capture("light", 1200);
   await page.getByLabel("Toggle theme").click();
   await capture("small", 375);
-  await expect(page.getByRole("contentinfo").getByText("Import database")).toBeInViewport();
+  await expect(
+    page.getByRole("contentinfo").getByText("Import database"),
+  ).toBeInViewport();
   await page.getByRole("button", { name: "Share Campus Impact Lab" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Anyone");
@@ -149,6 +152,11 @@ test("workspace artwork and navigation adapt to theme, motion and narrow screens
   await expect(flow).toHaveCSS("color-scheme", "light");
   await expect(flow).toHaveCSS("background-color", "rgb(255, 255, 255)");
   await capture("schema", 1280);
-  await page.getByRole("banner").getByRole("button",{name:"Workspaces"}).click();
-  await expect(page.getByRole("heading",{name:"Workspaces",exact:true})).toBeVisible();
+  await page
+    .getByRole("banner")
+    .getByRole("button", { name: "Workspaces" })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Workspaces", exact: true }),
+  ).toBeVisible();
 });

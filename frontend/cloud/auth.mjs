@@ -6,7 +6,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { promisify } from "node:util";
-import { db, initialize, readers, transaction } from "./store.mjs";
+import { db, initialize, readers, transaction, removeOwned } from "./store.mjs";
 import { check } from "./schema.mjs";
 
 const derive = promisify(scrypt);
@@ -166,6 +166,61 @@ export async function authenticate(req, res, path) {
     return { authenticated: false, canSignUp: true };
   }
   check(account, "Log in to continue.", 401);
+  if (path === "auth/delete" && post) {
+    const { confirmation, password } = req.body ?? {};
+    check(confirmation === account.email, "Enter your account email exactly.");
+    check(
+      typeof password === "string" &&
+        password.length &&
+        [...password].length <= 256,
+      "Enter your current password.",
+    );
+    await throttle("delete:" + account.id, 5);
+    const {
+      rows: [record],
+    } = await db("select password_hash from dl_private.accounts where id=$1", [
+      account.id,
+    ]);
+    check(record, "Log in again.", 401);
+    const parts = record.password_hash.split("$");
+    const key = await hash(password, parts[4]);
+    check(
+      parts.slice(0, 4).join("$") === scheme &&
+        timingSafeEqual(key, Buffer.from(parts[5], "base64url")),
+      "Incorrect password.",
+      403,
+    );
+    await transaction(null, true, async (c) => {
+      const {
+        rows: [locked],
+      } = await c.query(
+        "select a.owner from dl_private.accounts a join dl_private.sessions s on s.account=a.id where a.id=$1 and a.password_hash=$2 and s.token_hash=$3 and s.expires>now() for update of a,s",
+        [account.id, record.password_hash, tokenHash],
+      );
+      check(locked, "Session expired. Please log in again.", 401);
+      // Removing the original owner must never reactivate the migration code.
+      if (locked.owner)
+        await c.query(
+          "insert into dl_private.legacy_claim values(true) on conflict do nothing",
+        );
+      await removeOwned(c, account.id, null);
+      await c.query(
+        "delete from dl_private.auth_limits where bucket=any($1::text[])",
+        [
+          [
+            digest("login:" + account.email),
+            digest("delete:" + account.id),
+            digest("claim:" + account.id),
+          ],
+        ],
+      );
+      await c.query("delete from dl_private.accounts where id=$1", [
+        account.id,
+      ]);
+    });
+    cookie(res, "");
+    return { deleted: true };
+  }
   if (path === "auth/claim" && post) {
     await throttle("claim:" + account.id, 5);
     const code = req.body?.code;
@@ -183,13 +238,14 @@ export async function authenticate(req, res, path) {
     return transaction(null, true, async (c) => {
       await c.query("select pg_advisory_xact_lock(480721136)");
       const existing = await c.query(
-        "select 1 from dl_private.accounts where owner",
+        "select 1 from dl_private.accounts where owner union all select 1 from dl_private.legacy_claim",
       );
       check(
         !existing.rowCount,
         "The import code is invalid or already used.",
         403,
       );
+      await c.query("insert into dl_private.legacy_claim values(true)");
       await c.query("update dl_private.accounts set owner=true where id=$1", [
         account.id,
       ]);

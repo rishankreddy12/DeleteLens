@@ -8,6 +8,7 @@ import {
 import {
   Database,
   LogOut,
+  UserRound,
   Share2,
   Plus,
   ArrowUpRight,
@@ -55,7 +56,13 @@ import "./style.css";
 import DataLayers from "./DataLayers";
 import Account from "./Account";
 import Sharing from "./Sharing";
-import { SiteHeader, SiteFooter } from "./SiteChrome";
+import {
+  SiteHeader,
+  SiteFooter,
+  Information,
+  useDestination,
+} from "./SiteChrome";
+import Deletion from "./Deletion";
 import { ConnectionStatus, LoadFailure, RecoveryBoundary } from "./Recovery";
 const client = new QueryClient({
   defaultOptions: {
@@ -331,7 +338,17 @@ function AnalysisDialog({ stop }: { stop: () => void }) {
     </dialog>
   );
 }
-function Studio({ w, exit }: { w: Workspace; exit: () => void }) {
+function Studio({
+  w,
+  exit,
+  destination,
+  consumed,
+}: {
+  w: Workspace;
+  exit: () => void;
+  destination: string;
+  consumed: () => void;
+}) {
   const base = "/workspaces/" + w.id,
     sandbox = w.mode === "SANDBOX";
   const schemaUrl = base + "/schema";
@@ -367,6 +384,16 @@ function Studio({ w, exit }: { w: Workspace; exit: () => void }) {
     [job, track] = useState("");
   const [origin, start] = useState("");
   const [settingsAction, saving] = useState("");
+  useEffect(() => {
+    if (!destination) return;
+    if (destination === "workspace-settings") configure(true);
+    else if (destination === "sql") {
+      if (sandbox && cloud) editor(draft);
+      else
+        fail(Error("Open an editable cloud workspace to use the SQL editor."));
+    } else show(destination[0].toUpperCase() + destination.slice(1));
+    consumed();
+  }, [destination]);
   const [refreshing, refreshingNow] = useState(false);
   const [pinned, pin] = useState(true);
   const [hovered, hover] = useState(false);
@@ -597,7 +624,11 @@ function Studio({ w, exit }: { w: Workspace; exit: () => void }) {
         </div>
       </div>
       {settings && (
-        <Modal title="Workspace settings" close={() => configure(false)}>
+        <Modal
+          title="Workspace settings"
+          pending={!!settingsAction}
+          close={() => configure(false)}
+        >
           <form
             onSubmit={async (e) => {
               e.preventDefault();
@@ -663,6 +694,22 @@ function Studio({ w, exit }: { w: Workspace; exit: () => void }) {
               </button>
             )}
           </form>
+          {cloud && (
+            <Deletion
+              workspace={w}
+              pending={!!settingsAction}
+              busy={(value) => saving(value ? "delete" : "")}
+              done={() => {
+                client.setQueryData<Workspace[]>(["/workspaces"], (old) =>
+                  old?.filter((x) => x.id !== w.id),
+                );
+                client.removeQueries({
+                  predicate: (q) => String(q.queryKey[0]).includes(w.id),
+                });
+                exit();
+              }}
+            />
+          )}
         </Modal>
       )}
 
@@ -912,6 +959,13 @@ function Studio({ w, exit }: { w: Workspace; exit: () => void }) {
   );
 }
 function App() {
+  const route = useDestination();
+  const [destination, goTo] = useState("");
+  const [accountSettings, manage] = useState(false);
+  const [deleting, deletingNow] = useState(false);
+  const email = client.getQueryData<{ email: string }>([
+    "cloud-session",
+  ])?.email;
   const [sharing, share] = useState<Workspace | "import">();
   const {
     data = [],
@@ -951,9 +1005,33 @@ function App() {
   }, []);
   const home = () => {
     enter(undefined);
+    goTo("");
     refetch();
     show("");
   };
+  useEffect(() => {
+    if (
+      [
+        "records",
+        "history",
+        "impact",
+        "schema",
+        "workspace-settings",
+        "sql",
+      ].includes(route)
+    ) {
+      goTo(route);
+      search("");
+    } else if (route === "settings" && cloud) manage(true);
+    else if (["new", "import", "workspaces"].includes(route)) {
+      home();
+      search("");
+      if (route === "new") set(true);
+      if (route === "import" && cloud) share("import");
+    } else return;
+    history.replaceState(null, "", location.pathname + location.search);
+    window.dispatchEvent(new Event("hashchange"));
+  }, [route]);
   const open = (ws: Workspace) => {
     if (ws.locked) {
       lock(ws);
@@ -969,6 +1047,15 @@ function App() {
     <div className={dark ? "app dark" : "app"}>
       <SiteHeader home={home} workspace={w?.name}>
         {!cloud && <small className="local">Owner</small>}
+        {cloud && (
+          <button
+            title="Account settings"
+            aria-label="Account settings"
+            onClick={() => manage(true)}
+          >
+            <UserRound />
+          </button>
+        )}
         <button
           aria-label="Toggle theme"
           title={dark ? "Switch to light mode" : "Switch to dark mode"}
@@ -1004,9 +1091,21 @@ function App() {
         </button>
       )}
       {w ? (
-        <Studio key={w.id} w={w} exit={home} />
+        <Studio
+          key={w.id}
+          w={w}
+          exit={home}
+          destination={destination}
+          consumed={() => goTo("")}
+        />
       ) : (
         <main className="home">
+          {destination && (
+            <div className="guidePrompt" role="status">
+              Choose a workspace for {destination.replace("-", " ")}.
+              <button onClick={() => goTo("")}>Cancel</button>
+            </div>
+          )}
           <div className="workspaceBanner">
             <div>
               <h1>Workspaces</h1>
@@ -1098,6 +1197,31 @@ function App() {
         </main>
       )}
       <SiteFooter onImport={cloud && !w ? () => share("import") : undefined} />
+      {accountSettings && (
+        <Modal
+          title="Account settings"
+          pending={deleting}
+          close={() => manage(false)}
+        >
+          <div className="accountSummary">
+            <UserRound />
+            <div>
+              <small>Signed in as</small>
+              <strong>{email}</strong>
+            </div>
+          </div>
+          <Deletion
+            email={email}
+            pending={deleting}
+            busy={deletingNow}
+            done={() => {
+              client.clear();
+              location.replace("/");
+              localStorage.setItem("dl-account-change", crypto.randomUUID());
+            }}
+          />
+        </Modal>
+      )}
       {sharing && (
         <Sharing
           target={sharing}
@@ -1131,13 +1255,15 @@ createRoot(document.getElementById("root")!).render(
   <RecoveryBoundary>
     <ConnectionStatus />
     <QueryClientProvider client={client}>
-      {cloud ? (
-        <Account>
+      <Information>
+        {cloud ? (
+          <Account>
+            <App />
+          </Account>
+        ) : (
           <App />
-        </Account>
-      ) : (
-        <App />
-      )}
+        )}
+      </Information>
     </QueryClientProvider>
   </RecoveryBoundary>,
 );

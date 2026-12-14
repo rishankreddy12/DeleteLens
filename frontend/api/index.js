@@ -10,6 +10,7 @@ import {
   workspace,
   create,
   schemaOf,
+  removeOwned,
   db,
   changeState,
   enqueue,
@@ -115,6 +116,12 @@ export async function dispatch(method, path, params, b, background, account) {
     return rec.body;
   }
   check(kind === "workspaces", "Not found.", 404);
+  if (action === "delete" && post) {
+    await transaction(null, true, (c) =>
+      removeOwned(c, account.id, id, b.confirmation),
+    );
+    return { deleted: true };
+  }
   const w = await workspace(id, account),
     schema = schemaOf(w);
   if (action === "share") return share(w, method, b);
