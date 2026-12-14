@@ -1,4 +1,5 @@
-import { actions, check, q, table, column, relation } from "./schema.mjs";
+import { actions, check, q, table, column, relation } from "./validation.mjs";
+const encoder = new TextEncoder();
 export function validate(cat, r) {
   check(
     r?.operation === "DELETE" &&
@@ -80,6 +81,10 @@ export async function analyze(c, cat, r, overrides, guard) {
   }
   async function match(t, fields, tuples) {
     await guard();
+    if (c.matchRows)
+      return c
+        .matchRows(t, fields, tuples)
+        .map(([index, values]) => [index, identify(t, values)]);
     const args = [],
       names = Array.from(needed.get(t.id));
     const groups = tuples.map(
@@ -118,7 +123,7 @@ export async function analyze(c, cat, r, overrides, guard) {
   }
   function add(row) {
     if (!effects.has(row.id)) {
-      bytes += Buffer.byteLength(row.id) * 4 + 160;
+      bytes += encoder.encode(row.id).length * 4 + 160;
       if (effects.size >= 5000 || bytes > 1450000) throw partial;
       effects.set(row.id, {
         id: row.id,
@@ -189,7 +194,7 @@ export async function analyze(c, cat, r, overrides, guard) {
                 action: rule,
                 constraint: fk.name,
               };
-              bytes += Buffer.byteLength(JSON.stringify(edge));
+              bytes += encoder.encode(JSON.stringify(edge)).length;
               if (bytes > 1450000 || edges.length >= 15000) throw partial;
               add(row);
               edges.push(edge);

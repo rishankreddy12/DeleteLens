@@ -167,6 +167,18 @@ export function SiteFooter({ onImport }: { onImport?: () => void }) {
 const home = "workspaces";
 type Card = [typeof Layers, string, string, string, string, string];
 const guide: Card[] = [
+  ...(cloud
+    ? [
+        [
+          Database,
+          "Try the sample database",
+          "Guest mode → Campus Impact Lab",
+          "Choose Open test database. Select Maya in students to preview cascades or Leo to see a blocked deletion. You can add test records, compare rules and review history here. Sign in to create private workspaces and use SQL.",
+          "Workspaces",
+          "workspaces",
+        ] as Card,
+      ]
+    : []),
   [
     Database,
     "New workspace",
@@ -315,6 +327,14 @@ const about: Card[] = [
 ];
 const privacy: Card[] = cloud
   ? [
+      [
+        ShieldCheck,
+        "Guest mode",
+        "Stored in your browser",
+        "Guest records and your latest 12 previews or saved scenarios stay in local storage on this browser. Anyone using the same browser profile can view them. Use fictional data and choose Reset sample to clear your changes. Signing in leaves this data on your device.",
+        "Workspaces",
+        "workspaces",
+      ],
       [
         KeyRound,
         "Sign-in and sessions",

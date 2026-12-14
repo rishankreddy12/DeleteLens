@@ -190,7 +190,7 @@ export async function signOut() {
   if (cloud) {
     await api("/auth/logout", {});
     localStorage.setItem("dl-account-change", crypto.randomUUID());
-    location.replace("/");
+    location.replace("/?auth=login");
     return;
   }
   const { response } = await request("/session/logout", {
@@ -201,6 +201,8 @@ export async function signOut() {
   location.replace("/login.html?out");
 }
 export async function api<T = any>(url: string, data?: unknown): Promise<T> {
+  if (cloud && url.startsWith("/guest/"))
+    return (await import("./guest")).guestApi(url, data) as Promise<T>;
   const {
     response: res,
     text,

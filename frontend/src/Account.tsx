@@ -13,7 +13,13 @@ type Session = {
   readers?: string[];
 };
 
-export default function Account({ children }: { children: ReactNode }) {
+export default function Account({
+  children,
+  guest,
+}: {
+  children: ReactNode;
+  guest: ReactNode;
+}) {
   const client = useQueryClient();
   const { data, error, refetch, isFetching } = useQuery({
     queryKey: ["cloud-session"],
@@ -28,8 +34,11 @@ export default function Account({ children }: { children: ReactNode }) {
   const [message, setMessage] = useState("");
   const [visible, reveal] = useState(false);
   const [length, count] = useState(0);
-  const importing = new URLSearchParams(location.search).get("claim") === "1";
-  const signup = mode ? mode === "signup" : importing;
+  const params = new URLSearchParams(location.search);
+  const importing = params.get("claim") === "1";
+  const signup = mode
+    ? mode === "signup"
+    : importing || params.get("auth") === "signup";
   const reset = mode === "reset";
   const needsCode = signup || reset;
   function switchMode(next: "login" | "signup" | "reset") {
@@ -71,7 +80,7 @@ export default function Account({ children }: { children: ReactNode }) {
     const expire = () => {
       client.clear();
       useNotice.getState().show("");
-      location.replace("/");
+      location.replace("/?auth=login");
     };
     window.addEventListener("dl-expired", expire);
     const changed = (e: StorageEvent) => {
@@ -86,13 +95,35 @@ export default function Account({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (data && !data.authenticated)
       client.removeQueries({
-        predicate: (q) => q.queryKey[0] !== "cloud-session",
+        predicate: (q) =>
+          q.queryKey[0] !== "cloud-session" &&
+          !String(q.queryKey[0]).startsWith("/guest/"),
       });
   }, [data, client]);
   if (data?.authenticated && !importing) return children;
+  if (!data && !error)
+    return (
+      <div className="app dark">
+        <SiteHeader>{null}</SiteHeader>
+        <main className="home" role="status">
+          Loading DeleteLens…
+        </main>
+      </div>
+    );
+  if (
+    data &&
+    !data.authenticated &&
+    !importing &&
+    !params.has("auth") &&
+    (location.pathname === "/" || params.get("guest") === "1")
+  )
+    return guest;
   return (
     <div className="app dark accountPage">
       <SiteHeader>
+        {data && !data.authenticated && (
+          <button onClick={() => location.assign("/")}>Try as guest</button>
+        )}
         {data && !data.authenticated && (
           <button
             className="accountSwitch"
@@ -206,6 +237,8 @@ export default function Account({ children }: { children: ReactNode }) {
                   );
                   if (!session.authenticated)
                     throw Error("Unable to open your account.");
+                  if (params.has("auth") && !importing)
+                    history.replaceState(null, "", "/");
                   client.setQueryData(["cloud-session"], session);
                   localStorage.setItem(
                     "dl-account-change",

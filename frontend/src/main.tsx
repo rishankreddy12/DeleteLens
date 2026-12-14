@@ -341,6 +341,7 @@ function AnalysisDialog({ stop }: { stop: () => void }) {
   );
 }
 function Studio({
+  requestAccount,
   w,
   address,
   navigate,
@@ -348,6 +349,7 @@ function Studio({
   destination,
   consumed,
 }: {
+  requestAccount?: () => void;
   w: Workspace;
   address: URL;
   navigate: (path: string, replace?: boolean) => void;
@@ -355,7 +357,8 @@ function Studio({
   destination: string;
   consumed: () => void;
 }) {
-  const base = "/workspaces/" + w.id,
+  const prefix = requestAccount ? "/guest" : "";
+  const base = prefix + "/workspaces/" + w.id,
     sandbox = w.mode === "SANDBOX";
   const schemaUrl = base + "/schema";
   const {
@@ -395,7 +398,12 @@ function Studio({
         (!address.searchParams.has("schema") ||
           item.schema === address.searchParams.get("schema")),
     ) ?? tables[0];
-  const [task, edit] = useState(""),
+  function edit(next: string) {
+    if (requestAccount && next && next !== "Add records")
+      return requestAccount();
+    changeTask(next);
+  }
+  const [task, changeTask] = useState(""),
     [result, set] = useState<Result>(),
     [job, track] = useState("");
   const [origin, start] = useState("");
@@ -455,7 +463,8 @@ function Studio({
   }, [requestedReport, view, cat, loadedReport]);
   useEffect(() => {
     if (!destination) return;
-    if (destination === "workspace-settings") configure(true);
+    if (destination === "workspace-settings")
+      requestAccount ? requestAccount() : configure(true);
     else if (destination === "sql") {
       if (sandbox && cloud) editor(draft);
       else
@@ -470,7 +479,7 @@ function Studio({
   const toggleLabel = pinned ? "Collapse sidebar" : "Expand sidebar";
   const request = useRef(0);
   const route = (job: string, action = "") =>
-    "/simulations/" + job + action + "?workspace=" + w.id;
+    prefix + "/simulations/" + job + action + "?workspace=" + w.id;
   const cancelJob = (id: string) => api(route(id, "/cancel"), {}).catch(fail);
   function stopAnalysis() {
     request.current++;
@@ -636,7 +645,9 @@ function Studio({
             </button>
             <button
               className="workspaceSettings"
-              onClick={() => configure(true)}
+              onClick={() =>
+                requestAccount ? requestAccount() : configure(true)
+              }
             >
               <Settings aria-hidden="true" /> <span>Settings</span>
             </button>
@@ -932,6 +943,14 @@ function Studio({
                   </>
                 )}
               </div>
+              {requestAccount &&
+                view === "Records" &&
+                t.name === "students" && (
+                  <p>
+                    Try a deletion preview for Maya to see cascading changes, or
+                    Leo to see how library loans block deletion.
+                  </p>
+                )}
               {view === "Schema" ? (
                 <>
                   <p>
@@ -1031,7 +1050,37 @@ function Studio({
     </div>
   );
 }
-function App() {
+function App({ guest = false }: { guest?: boolean }) {
+  const [prompt, ask] = useState(false);
+  const [invite, showInvite] = useState(false);
+  const [temporary, setTemporary] = useState(false);
+  const requestAccount = () => ask(true);
+  const login = () => location.assign("/?auth=login");
+  const signup = () => location.assign("/?auth=signup");
+  useEffect(() => {
+    if (!guest) return;
+    const warn = () => setTemporary(true);
+    const inviteUser = () => showInvite(true);
+    window.addEventListener("guest-prompt", inviteUser);
+    window.addEventListener("guest-temporary", warn);
+    return () => {
+      window.removeEventListener("guest-prompt", inviteUser);
+      window.removeEventListener("guest-temporary", warn);
+    };
+  }, [guest]);
+  async function reset() {
+    if (
+      confirm(
+        "Reset Campus Impact Lab? This removes guest records and history saved in this browser.",
+      )
+    ) {
+      try {
+        (await import("./guest")).resetGuest();
+      } catch {
+        location.replace("/");
+      }
+    }
+  }
   const route = useDestination();
   const [destination, goTo] = useState("");
   const [accountSettings, manage] = useState(false);
@@ -1045,17 +1094,26 @@ function App() {
     refetch,
     isFetching,
     error,
-  } = useData<Workspace[]>("/workspaces");
+  } = useData<Workspace[]>(guest ? "/guest/workspaces" : "/workspaces");
 
   const [leaving, leave] = useState(false);
   const [address, setAddress] = useState(() => new URL(location.href));
   const workspacePath = address.pathname.startsWith("/workspaces/");
-  const selected = resolveWorkspace(address, data);
+  const selected =
+    !guest && address.searchParams.has("guest")
+      ? undefined
+      : resolveWorkspace(address, data);
   const w = selected?.locked ? undefined : selected;
   const [newWs, set] = useState(false),
     [locked, lock] = useState<Workspace>(),
     [filter, search] = useState(""),
-    [dark, theme] = useState(localStorage.theme !== "light");
+    [dark, theme] = useState(() => {
+      try {
+        return localStorage.theme !== "light";
+      } catch {
+        return true;
+      }
+    });
   const { message, show } = useNotice();
   useEffect(() => {
     const restore = () => {
@@ -1106,6 +1164,11 @@ function App() {
   };
   useEffect(() => {
     if (
+      guest &&
+      ["settings", "new", "import", "sql", "workspace-settings"].includes(route)
+    )
+      requestAccount();
+    else if (
       [
         "records",
         "history",
@@ -1140,14 +1203,22 @@ function App() {
         ws,
         ...(old ?? []).filter((x) => x.id !== ws.id),
       ]);
-    navigate(workspaceUrl(ws, data));
+    navigate(workspaceUrl(ws, data) + (guest ? "?guest=1" : ""));
     show("");
   };
   return (
-    <div className={dark ? "app dark" : "app"}>
+    <div className={(dark ? "app dark" : "app") + (guest ? " guest" : "")}>
       <SiteHeader home={home} workspace={w?.name}>
         {!cloud && <small className="local">Owner</small>}
-        {cloud && (
+        {guest && (
+          <>
+            <button onClick={login}>Log in</button>
+            <button className="accountSwitch" onClick={signup}>
+              Sign up
+            </button>
+          </>
+        )}
+        {cloud && !guest && (
           <button
             title="Account settings"
             aria-label="Account settings"
@@ -1160,30 +1231,54 @@ function App() {
           aria-label="Toggle theme"
           title={dark ? "Switch to light mode" : "Switch to dark mode"}
           onClick={() => {
-            localStorage.theme = dark ? "light" : "dark";
+            try {
+              localStorage.theme = dark ? "light" : "dark";
+            } catch {
+              /* Session only */
+            }
             theme(!dark);
           }}
         >
           {dark ? <Sun /> : <Moon />}
         </button>
-        <button
-          className="signOut"
-          aria-label="Sign out"
-          title="Sign out"
-          disabled={leaving}
-          aria-busy={leaving}
-          onClick={() => {
-            leave(true);
-            signOut().catch((e) => {
-              leave(false);
-              fail(e);
-            });
-          }}
-        >
-          <LogOut aria-hidden="true" />
-          <span>Sign out</span>
-        </button>
+        {!guest && (
+          <button
+            className="signOut"
+            aria-label="Sign out"
+            title="Sign out"
+            disabled={leaving}
+            aria-busy={leaving}
+            onClick={() => {
+              leave(true);
+              signOut().catch((e) => {
+                leave(false);
+                fail(e);
+              });
+            }}
+          >
+            <LogOut aria-hidden="true" />
+            <span>Sign out</span>
+          </button>
+        )}
       </SiteHeader>
+      {guest && (
+        <div className="guestBar" role="status">
+          {invite && (
+            <>
+              <strong>
+                Sign up or log in to unlock SQL, sharing and private workspaces.
+              </strong>
+              <button onClick={() => showInvite(false)}>Keep exploring</button>
+            </>
+          )}
+          <span hidden={invite && !temporary}>
+            {temporary
+              ? "Storage unavailable. Changes last until you leave this page."
+              : "Guest mode · Data stays in this browser only."}
+          </span>
+          {!invite && <button onClick={reset}>Reset sample</button>}
+        </div>
+      )}
       {message && (
         <button role="alert" className="alert" onClick={() => show("")}>
           {message}
@@ -1193,6 +1288,7 @@ function App() {
       {w ? (
         <Studio
           key={w.id}
+          requestAccount={guest ? requestAccount : undefined}
           w={w}
           address={address}
           navigate={navigate}
@@ -1227,14 +1323,33 @@ function App() {
             )}
             <div className="workspaceBanner">
               <div>
-                <h1>Workspaces</h1>
-                <p>
-                  Explore table relationships and preview how changes affect
-                  your data.
-                </p>
-                <button className="primary" onClick={() => set(true)}>
-                  <Plus /> New workspace
-                </button>
+                <h1>{guest ? "Try DeleteLens" : "Workspaces"}</h1>
+                {guest ? (
+                  <>
+                    <p>
+                      Explore Campus Impact Lab with seven sample tables. Select
+                      a student and preview a deletion to see which records
+                      would change.
+                    </p>
+                    <button
+                      className="primary"
+                      disabled={!data[0]}
+                      onClick={() => open(data[0])}
+                    >
+                      Open test database <ArrowUpRight />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      Explore table relationships and preview how changes affect
+                      your data.
+                    </p>
+                    <button className="primary" onClick={() => set(true)}>
+                      <Plus /> New workspace
+                    </button>
+                  </>
+                )}
               </div>
               <DataLayers />
             </div>
@@ -1276,7 +1391,7 @@ function App() {
                       <button
                         className="shareWorkspace"
                         aria-label={"Share " + x.name}
-                        onClick={() => share(x)}
+                        onClick={guest ? requestAccount : () => share(x)}
                       >
                         <Share2 />
                         Share
@@ -1314,8 +1429,31 @@ function App() {
               <p role="status">No workspaces match your search.</p>
             ) : null}
           </main>
-          <SiteFooter onImport={cloud ? () => share("import") : undefined} />
+          <SiteFooter
+            onImport={
+              guest ? requestAccount : cloud ? () => share("import") : undefined
+            }
+          />
         </div>
+      )}
+      {guest && prompt && (
+        <Modal title="Unlock all features" close={() => ask(false)}>
+          <p>
+            Sign up or log in to create private workspaces, edit schemas, run
+            SQL and share databases.
+          </p>
+          <p>
+            Your sample records and previews stay in this browser. They won’t
+            transfer to your account.
+          </p>
+          <div className="line">
+            <button onClick={() => ask(false)}>Keep exploring</button>
+            <button onClick={login}>Log in</button>
+            <button className="primary" onClick={signup}>
+              Sign up
+            </button>
+          </div>
+        </Modal>
       )}
       {accountSettings && (
         <Modal
@@ -1336,7 +1474,7 @@ function App() {
             busy={deletingNow}
             done={() => {
               client.clear();
-              location.replace("/");
+              location.replace("/?auth=login");
               localStorage.setItem("dl-account-change", crypto.randomUUID());
             }}
           />
@@ -1377,7 +1515,7 @@ createRoot(document.getElementById("root")!).render(
     <QueryClientProvider client={client}>
       <Information>
         {cloud ? (
-          <Account>
+          <Account guest={<App key="guest" guest />}>
             <App />
           </Account>
         ) : (

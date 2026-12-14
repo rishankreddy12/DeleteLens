@@ -2756,3 +2756,35 @@ tbody tr:last-child td {
     font-size: 14px;
   }
 }
+.guestBar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+  background: rgba(128, 128, 128, 0.12);
+  flex: none;
+}
+.guestBar button {
+  flex: none;
+  white-space: nowrap;
+  padding: 5px 10px;
+  font-size: inherit;
+}
+.guest .siteActions button {
+  white-space: nowrap;
+}
+@media (max-width: 740px) {
+  .guest .siteHeader .crumbs,
+  .guest .siteActions .guideLink {
+    display: none;
+  }
+  .guest .siteActions {
+    margin-left: auto;
+  }
+  .guest .siteHeader .siteActions button {
+    padding: 7px;
+    font-size: 13px;
+  }
+}
