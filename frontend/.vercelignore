@@ -3,7 +3,10 @@ dist
 dist-cloud
 .env*
 cloud-tests
-public
+public/*
+!public/assets/
+public/assets/*
+!public/assets/deletelens.svg
 test-results
 playwright-report
 **/*.test.*

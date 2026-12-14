@@ -30,12 +30,6 @@ main {
   letter-spacing: -1px;
   font-weight: 700;
 }
-svg {
-  background: #08786c;
-  color: white;
-  padding: 4px;
-  border-radius: 9px;
-}
 h1 {
   margin: 32px 0 6px;
   font-size: 25px;

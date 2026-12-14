@@ -89,9 +89,7 @@ export function SiteHeader({
 }) {
   const logo = (
     <>
-      <span>
-        <Layers aria-hidden="true" />
-      </span>
+      <img src="/assets/deletelens.svg" width="36" height="36" alt="" />
       <b>DeleteLens</b>
     </>
   );

@@ -10,8 +10,15 @@ export default defineConfig(({ mode }) => ({
     react(),
     tailwind(),
     {
-      name: "deletelens-error-page",
+      name: "deletelens-static-assets",
       generateBundle() {
+        // The cloud build excludes the Windows sign-in files in public.
+        if (mode === "cloud")
+          this.emitFile({
+            type: "asset",
+            fileName: "assets/deletelens.svg",
+            source: readFileSync("public/assets/deletelens.svg"),
+          });
         this.emitFile({
           type: "asset",
           fileName: mode === "cloud" ? "404.html" : "error/404.html",

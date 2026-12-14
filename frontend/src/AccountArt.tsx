@@ -1,5 +1,3 @@
-import { Layers } from "lucide-react";
-
 // Small inline SVG so the sign-in screen needs no image service or animation library.
 export default function AccountArt() {
   const nodes = [
@@ -156,9 +154,12 @@ export default function AccountArt() {
           <use href="#disk" y="60" className="diskMiddle" />
           <g className="diskTop">
             <use href="#disk" />
-            <g transform="translate(-42 -22) scale(3.5 1.85)" color="#fff">
-              <Layers width="24" height="24" strokeWidth={1.65} />
-            </g>
+            <image
+              href="/assets/deletelens.svg"
+              width="84"
+              height="84"
+              transform="translate(-42 -22) scale(1 .53)"
+            />
           </g>
         </g>
       </svg>

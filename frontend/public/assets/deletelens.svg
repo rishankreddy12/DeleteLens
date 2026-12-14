@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>DeleteLens</title>
+  <rect x="1" y="1" width="62" height="62" rx="16" fill="#101012" stroke="#525255" stroke-width="2"/>
+  <path fill="#fafafa" fill-rule="evenodd" d="M14 12h16a19 19 0 1 1 0 38H14a2 2 0 0 1-2-2V14a2 2 0 0 1 2-2Zm16 7a12 12 0 1 0 0 24 12 12 0 0 0 0-24Z"/>
+  <path d="m41 42 9 9" stroke="#fafafa" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="30" cy="31" r="6" fill="#ff494d"/>
+</svg>

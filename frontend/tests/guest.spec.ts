@@ -21,7 +21,14 @@ test("guest changes and previews stay in this browser", async ({ page }) => {
     page.getByRole("button", { name, exact: true }).click({ timeout: 4000 });
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto("/");
-  await expect(page.getByText("Campus Impact Lab")).toBeVisible();
+  await expect(page.locator(".brand img")).toHaveJSProperty("naturalWidth", 64);
+  await expect(page.locator('link[rel="icon"]')).toHaveAttribute(
+    "href",
+    "/assets/deletelens.svg",
+  );
+  await expect(
+    page.getByRole("heading", { name: "Campus Impact Lab" }),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: "Log in" })).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
     360,

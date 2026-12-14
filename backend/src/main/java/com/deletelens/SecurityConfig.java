@@ -52,6 +52,7 @@ class SecurityConfig {
             "/login.html",
             "/signin.js",
             "/signin.css",
+            "/assets/deletelens.svg",
             "/session/token",
             "/error"
           )
