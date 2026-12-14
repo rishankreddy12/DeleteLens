@@ -327,7 +327,7 @@ const privacy: Card[] = cloud
         ShieldCheck,
         "Email verification",
         "Sign up or Forgot password?",
-        "Resend processes your email address and one-time code to deliver verification messages. DeleteLens stores a keyed digest of the code. Codes expire after ten minutes. Resetting your password signs you out on every device.",
+        "Google processes your email address and one-time code through Gmail to deliver verification messages. DeleteLens stores a keyed digest of the code. Codes expire after ten minutes. Resetting your password signs you out on every device.",
         "How to use",
         "how-to-use",
       ],

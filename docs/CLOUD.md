@@ -10,9 +10,17 @@ New passwords must contain 5–20 Unicode code points. Existing longer passphras
 
 ## Email verification and recovery
 
-Before deploying the email verification release, configure a [verified sending domain](https://resend.com/domains) and a sending-only key for the [Resend email API](https://resend.com/docs/api-reference/emails/send-email). In Vercel, set the production server variables `RESEND_API_KEY` and `DL_EMAIL_FROM` (sender address on that domain). Never add a Vite prefix or put credentials in Git. Deploy the new source after configuring both variables. Missing configuration prevents new registrations and password resets. Existing users can still log in.
+DeleteLens sends signup and password reset codes through Gmail SMTP over TLS on port 465. Use a dedicated sender account with [2-Step Verification and a Google App Password](https://support.google.com/accounts/answer/185833). Configure these server-only Production variables in Vercel before deploying the release.
 
-Test signup and Forgot password with an inbox you control. A successful code request acknowledges the request before the account lookup. It does not guarantee delivery. Check the provider delivery status and Vercel logs for failures. Do not log codes, request bodies or email addresses. Key rotation invalidates outstanding codes.
+| Variable | Value |
+| --- | --- |
+| `GMAIL_USER` | Full Gmail or Google Workspace sender address |
+| `GMAIL_APP_PASSWORD` | A dedicated 16-character [app password](https://myaccount.google.com/apppasswords). Spaces between groups are optional. Never use your Google login password. |
+| `DL_OTP_SECRET` | An independent random 32-byte key encoded as 64 hexadecimal characters |
+
+Keep secrets out of Git and client bundles. Redeploy after configuring the variables. Missing configuration prevents new registrations and password resets. Existing users can still log in. Monitor Gmail sending limits and delivery failures.
+
+Test signup and Forgot password with an inbox you control. A successful code request acknowledges the request before the account lookup. It does not guarantee delivery. Check Gmail and Vercel logs for failures. Do not log codes, request bodies or email addresses. Rotating `DL_OTP_SECRET` invalidates outstanding codes.
 
 Codes expire after ten minutes, allow five attempts and work once for the requested email and purpose. Resending replaces the previous code. A successful password reset ends all sessions and requires a new login. See [OWASP password recovery guidance](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html).
 

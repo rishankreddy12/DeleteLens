@@ -8,6 +8,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import { promisify } from "node:util";
+import nodemailer from "nodemailer";
 import { waitUntil } from "@vercel/functions";
 import { db, initialize, readers, transaction, removeOwned } from "./store.mjs";
 import { check } from "./schema.mjs";
@@ -69,14 +70,21 @@ function emailAddress(raw) {
   );
   return raw.trim().toLowerCase();
 }
-function codeProof(recipient, purpose, nonce, code) {
-  const secret = process.env.RESEND_API_KEY;
+function gmailCredentials() {
+  const user = process.env.GMAIL_USER?.trim();
+  const pass = process.env.GMAIL_APP_PASSWORD?.replace(/\s/g, "");
   check(
-    secret && process.env.DL_EMAIL_FROM,
+    user &&
+      /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(user) &&
+      pass?.length === 16 &&
+      process.env.DL_OTP_SECRET?.length >= 32,
     "Email delivery is unavailable.",
     503,
   );
-  return createHmac("sha256", secret)
+  return { user, pass };
+}
+function codeProof(recipient, purpose, nonce, code) {
+  return createHmac("sha256", process.env.DL_OTP_SECRET)
     .update(["DeleteLens-otp-v1", recipient, purpose, nonce, code].join(":"))
     .digest("hex");
 }
@@ -105,27 +113,31 @@ async function issueCode(email, purpose) {
   const action =
     purpose === "reset" ? "reset your password" : "verify your email";
   try {
-    const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      signal: AbortSignal.timeout(10000),
-      headers: {
-        Authorization: "Bearer " + process.env.RESEND_API_KEY,
-        "Content-Type": "application/json",
-        "Idempotency-Key": nonce,
-      },
-      body: JSON.stringify({
-        from: process.env.DL_EMAIL_FROM,
-        to: [email],
-        subject: "DeleteLens · " + action,
-        text:
-          "Use " +
-          code +
-          " to " +
-          action +
-          " in DeleteLens. This code expires in 10 minutes. Never share it. If you did not request this, ignore this email.",
-      }),
+    const auth = gmailCredentials();
+    const transport = nodemailer.createTransport({
+      host: "smtp.gmail.com",
+      port: 465,
+      secure: true,
+      auth,
+      tls: { minVersion: "TLSv1.2", rejectUnauthorized: true },
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
+      disableFileAccess: true,
+      disableUrlAccess: true,
     });
-    if (!response.ok) throw Error("Delivery failed");
+    const result = await transport.sendMail({
+      from: { name: "DeleteLens", address: auth.user },
+      to: { address: email, name: "" },
+      subject: "DeleteLens · " + action,
+      text:
+        "Use " +
+        code +
+        " to " +
+        action +
+        " in DeleteLens. This code expires in 10 minutes. Never share it. If you did not request this, ignore this email.",
+    });
+    if (result.accepted.length !== 1) throw Error("Delivery failed");
   } catch {
     await db(
       "delete from dl_private.email_codes where recipient=$1 and purpose=$2 and nonce=$3",
@@ -195,11 +207,7 @@ export async function authenticate(req, res, path) {
     const email = emailAddress(req.body?.email),
       purpose = req.body?.purpose;
     check(purpose === "signup" || purpose === "reset", "Invalid code request.");
-    check(
-      process.env.RESEND_API_KEY && process.env.DL_EMAIL_FROM,
-      "Email delivery is unavailable.",
-      503,
-    );
+    gmailCredentials();
     await throttle("mail-ip:" + ip, 15);
     await throttle("mail-delay:" + email, 1, 60);
     await throttle("mail-address:" + email, 4);

@@ -1,4 +1,16 @@
-import { test } from "node:test";
+import { test, before, after, mock } from "node:test";
+import nodemailer from "nodemailer";
+import { createServer } from "node:tls";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  unlinkSync,
+  rmdirSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import assert from "node:assert/strict";
 import { randomUUID, randomBytes, createHash, scryptSync } from "node:crypto";
 const secret = randomBytes(32).toString("base64url");
@@ -14,15 +26,113 @@ assert.equal(url.hostname, "127.0.0.1");
 assert.equal(url.port, "55481");
 assert.equal(url.pathname, "/playground");
 process.env.VERCEL_ENV = "production";
-process.env.DL_EMAIL_FROM = "test@example.com";
-process.env.RESEND_API_KEY = randomUUID();
+process.env.GMAIL_USER = "sender@example.com";
+process.env.GMAIL_APP_PASSWORD = "abcd efgh ijkl mnop";
+process.env.DL_OTP_SECRET = randomBytes(32).toString("hex");
 const mail = new Map();
-globalThis.fetch = async (url, options) => {
-  assert.equal(url, "https://api.resend.com/emails");
-  const envelope = JSON.parse(options.body);
-  mail.set(envelope.to[0], envelope.text.match(/\b\d{6}\b/)[0]);
-  return new Response("{}", { status: 200 });
-};
+let server;
+before(async () => {
+  const dir = mkdtempSync(join(tmpdir(), "dl-smtp-"));
+  const certPath = join(dir, "server.crt"),
+    keyPath = join(dir, "server.key");
+  const gitSSL = "C:/Program Files/Git/usr/bin/openssl.exe";
+  let cert, key;
+  try {
+    execFileSync(
+      existsSync(gitSSL) ? gitSSL : "openssl",
+      [
+        "req",
+        "-config",
+        "-",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-days",
+        "1",
+        "-subj",
+        "/CN=localhost",
+        "-addext",
+        "subjectAltName=DNS:localhost,IP:127.0.0.1",
+        "-keyout",
+        keyPath,
+        "-out",
+        certPath,
+      ],
+      { stdio: "pipe", input: "[req]\ndistinguished_name=dn\n[dn]\n" },
+    );
+    cert = readFileSync(certPath);
+    key = readFileSync(keyPath);
+  } finally {
+    for (const path of [certPath, keyPath])
+      if (existsSync(path)) unlinkSync(path);
+    rmdirSync(dir);
+  }
+  server = createServer({ cert, key }, (socket) => {
+    let input = "",
+      recipient = "",
+      body = null;
+    const reply = (line) => socket.write(line + "\r\n");
+    reply("220 localhost ESMTP");
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk) => {
+      input += chunk;
+      while (input.includes("\r\n")) {
+        const end = input.indexOf("\r\n"),
+          line = input.slice(0, end);
+        input = input.slice(end + 2);
+        if (body !== null) {
+          if (line !== ".") {
+            body += line + "\n";
+            continue;
+          }
+          mail.set(recipient, body.match(/Use (\d{6}) to/)[1]);
+          body = null;
+          reply(
+            recipient === "reject@example.com"
+              ? "550 delivery rejected"
+              : "250 queued",
+          );
+        } else if (line.startsWith("EHLO "))
+          reply("250-localhost\r\n250 AUTH PLAIN");
+        else if (line.startsWith("AUTH PLAIN ")) {
+          assert.equal(
+            Buffer.from(line.slice(11), "base64").toString(),
+            "\0sender@example.com\0abcdefghijklmnop",
+          );
+          reply("235 authenticated");
+        } else if (line.startsWith("MAIL FROM:")) {
+          assert.match(line, /<sender@example.com>/);
+          reply("250 ok");
+        } else if (line.startsWith("RCPT TO:")) {
+          recipient = line.match(/<([^>]+)>/)[1];
+          reply("250 ok");
+        } else if (line === "DATA") {
+          body = "";
+          reply("354 send message");
+        } else socket.end("221 bye\r\n");
+      }
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const real = nodemailer.createTransport.bind(nodemailer);
+  mock.method(nodemailer, "createTransport", (options) => {
+    assert.equal(options.host, "smtp.gmail.com");
+    assert.equal(options.port, 465);
+    assert.equal(options.secure, true);
+    assert.equal(options.tls.rejectUnauthorized, true);
+    return real({
+      ...options,
+      host: "127.0.0.1",
+      port: server.address().port,
+      tls: { ...options.tls, servername: "localhost", ca: cert },
+    });
+  });
+});
+after(() => {
+  mock.restoreAll();
+  server?.close();
+});
 async function send(email, purpose) {
   const key = email.toLowerCase();
   mail.delete(key);
@@ -39,6 +149,36 @@ async function signup(details) {
     code: await send(details.email, "signup"),
   });
 }
+test("SMTP rejection invalidates the code and missing credentials block delivery", async () => {
+  const email = "reject@example.com";
+  const code = await send(email, "signup");
+  const recipient = createHash("sha256").update(email).digest("hex");
+  for (let i = 0; i < 100; i++) {
+    if (
+      !(
+        await db("select 1 from dl_private.email_codes where recipient=$1", [
+          recipient,
+        ])
+      ).rowCount
+    )
+      break;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  assert.equal(
+    (await request("auth/signup", { email, code, password: "test-only" })).code,
+    400,
+  );
+  const pass = process.env.GMAIL_APP_PASSWORD;
+  delete process.env.GMAIL_APP_PASSWORD;
+  try {
+    assert.equal(
+      (await request("auth/code", { email, purpose: "signup" })).code,
+      503,
+    );
+  } finally {
+    process.env.GMAIL_APP_PASSWORD = pass;
+  }
+});
 process.env.VERCEL_PROJECT_ID = "prj_2XOsYaLCZ6WltO3t3joEuJINrrHm";
 async function request(path, body, cookie = "") {
   const host = "deletelens.vercel.app";
