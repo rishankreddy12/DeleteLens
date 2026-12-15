@@ -67,7 +67,13 @@ async function connect() {
     config.host === "127.0.0.1";
   const c = await mysql.createConnection({
     ...config,
-    ssl: local ? undefined : { rejectUnauthorized: true, verifyIdentity: true },
+    ssl: local
+      ? undefined
+      : {
+          rejectUnauthorized: true,
+          verifyIdentity: true,
+          ca: process.env.DL_MYSQL_CA_PEM?.trim().replaceAll("\\n", "\n") || undefined,
+        },
     multipleStatements: false,
     supportBigNumbers: true,
     bigNumberStrings: true,
