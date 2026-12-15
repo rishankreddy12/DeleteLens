@@ -10,9 +10,34 @@ const testDir = () =>
   process.env.NODE_ENV === "test" &&
   !process.env.VERCEL_ENV &&
   process.env.DL_TEST_SQLITE_DIR;
+function mysqlConfig() {
+  try {
+    const url = new URL(process.env.DL_MYSQL_URL);
+    if (
+      url.protocol !== "mysql:" ||
+      !url.hostname ||
+      !url.username ||
+      !url.password ||
+      url.hash ||
+      url.port === "0" ||
+      !/^\/[a-zA-Z0-9_-]+$/.test(url.pathname)
+    )
+      return null;
+    return {
+      host: url.hostname,
+      port: Number(url.port || 3306),
+      user: decodeURIComponent(url.username),
+      password: decodeURIComponent(url.password),
+      database: url.pathname.slice(1),
+    };
+  } catch {
+    // Invalid URL exceptions can contain the full connection string.
+    return null;
+  }
+}
 export function engines() {
   return {
-    MySQL: !!process.env.DL_MYSQL_URL,
+    MySQL: !!mysqlConfig(),
     SQLite: !!(
       testDir() ||
       process.env.BLOB_READ_WRITE_TOKEN ||
@@ -30,27 +55,18 @@ const mysqlName = (rev, id) => {
   return "`dl_" + version(rev) + "_" + id + "`";
 };
 async function connect() {
+  const config = mysqlConfig();
   check(
-    engines().MySQL,
+    config,
     "MySQL is not configured. Ask the operator to connect DL_MYSQL_URL.",
-    503,
-  );
-  const url = new URL(process.env.DL_MYSQL_URL);
-  check(
-    url.protocol === "mysql:" && /^\/[a-zA-Z0-9_]+$/.test(url.pathname),
-    "Invalid MySQL server configuration.",
     503,
   );
   const local =
     process.env.NODE_ENV === "test" &&
     !process.env.VERCEL_ENV &&
-    url.hostname === "127.0.0.1";
+    config.host === "127.0.0.1";
   const c = await mysql.createConnection({
-    host: url.hostname,
-    port: Number(url.port || 3306),
-    user: decodeURIComponent(url.username),
-    password: decodeURIComponent(url.password),
-    database: url.pathname.slice(1),
+    ...config,
     ssl: local ? undefined : { rejectUnauthorized: true, verifyIdentity: true },
     multipleStatements: false,
     supportBigNumbers: true,
