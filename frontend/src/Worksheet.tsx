@@ -1,6 +1,13 @@
 import { useRef, useState } from "react";
 import { Play, Plus, X, Table2 } from "lucide-react";
-import { api, type Table } from "./model";
+import {
+  api,
+  type Table,
+  type Dialect,
+  quoteFor,
+  columnTypes,
+  typeLabel,
+} from "./model";
 import type { QueryReport } from "./QueryImpact";
 import { Modal } from "./Editors";
 
@@ -12,6 +19,7 @@ type Reply = {
   changed: boolean;
 };
 type Props = {
+  dialect?: Dialect;
   initial: string;
   preview: (r: QueryReport, sql: string) => void;
   grid: boolean;
@@ -22,6 +30,7 @@ type Props = {
 };
 
 export default function Worksheet({
+  dialect = "PostgreSQL",
   initial,
   preview,
   grid,
@@ -44,7 +53,7 @@ export default function Worksheet({
     blank(),
   ]);
   const filled = rows.filter((row) => row.some((v) => v !== ""));
-  const quoted = (name: string) => '"' + name.replaceAll('"', '""') + '"';
+  const quoted = quoteFor(dialect);
   function template(text: string) {
     write((s) => s + (s.trim() ? "\n\n" : "") + text);
     input.current?.focus();
@@ -117,8 +126,11 @@ export default function Worksheet({
                       {t?.columns.map((c) => (
                         <th key={c.name}>
                           {c.name}
-                          {c.required && !c.initial ? " *" : ""}
-                          <small>{c.type}</small>
+                          {c.required && !c.initial && !c.identity ? " *" : ""}
+                          <small>
+                            {typeLabel(c.type, dialect)}
+                            {c.identity ? " · Auto ID" : ""}
+                          </small>
                         </th>
                       ))}
                       <th />
@@ -132,6 +144,9 @@ export default function Worksheet({
                           <td key={j}>
                             <input
                               aria-label={cols[j] + " row " + (i + 1)}
+                              placeholder={
+                                t?.columns[j].identity ? "Auto" : undefined
+                              }
                               value={v}
                               autoFocus={!i && !j}
                               onChange={(e) => place(i, j, [[e.target.value]])}
@@ -185,15 +200,28 @@ export default function Worksheet({
           ) : (
             <>
               <p>
-                CREATE and INSERT save changes. Run one UPDATE, DELETE or
-                TRUNCATE to preview its impact without changing data.
+                <strong>
+                  {dialect}
+                  {dialect !== "PostgreSQL" ? " compatibility" : ""}
+                </strong>{" "}
+                · CREATE and INSERT save changes. Preview{" "}
+                {dialect === "SQLite"
+                  ? "UPDATE or DELETE"
+                  : "UPDATE, DELETE or TRUNCATE"}{" "}
+                without changing data.
+                {dialect !== "PostgreSQL" &&
+                  " Supported SQL runs on PostgreSQL."}
               </p>
               <div className="line">
                 <small>Append template</small>
                 <button
                   onClick={() =>
                     template(
-                      "CREATE TABLE new_table (\n  id integer PRIMARY KEY,\n  name text NOT NULL\n);",
+                      dialect === "MySQL"
+                        ? "CREATE TABLE `new_table` (\n  id INT AUTO_INCREMENT PRIMARY KEY,\n  name VARCHAR(100) NOT NULL\n);"
+                        : dialect === "SQLite"
+                          ? "CREATE TABLE new_table (\n  id INTEGER PRIMARY KEY AUTOINCREMENT,\n  name TEXT NOT NULL\n);"
+                          : "CREATE TABLE new_table (\n  id integer PRIMARY KEY,\n  name text NOT NULL\n);",
                     )
                   }
                 >
@@ -231,7 +259,10 @@ export default function Worksheet({
               {t && (
                 <div className="line">
                   <small>Preview impact</small>
-                  {["UPDATE", "DELETE", "TRUNCATE"].map((op) => (
+                  {(dialect === "SQLite"
+                    ? ["UPDATE", "DELETE", "Delete all"]
+                    : ["UPDATE", "DELETE", "TRUNCATE"]
+                  ).map((op) => (
                     <button
                       key={op}
                       disabled={!!sql.trim()}
@@ -247,15 +278,17 @@ export default function Worksheet({
                           cols.find((c) => !t.pk.includes(c)) || cols[0],
                         );
                         template(
-                          op === "TRUNCATE"
-                            ? "TRUNCATE TABLE " + name + ";"
-                            : (op === "UPDATE"
-                                ? "UPDATE " +
-                                  name +
-                                  " SET " +
-                                  field +
-                                  " = 'value'"
-                                : "DELETE FROM " + name) +
+                          op === "Delete all"
+                            ? "DELETE FROM " + name + ";"
+                            : op === "TRUNCATE"
+                              ? "TRUNCATE TABLE " + name + ";"
+                              : (op === "UPDATE"
+                                  ? "UPDATE " +
+                                    name +
+                                    " SET " +
+                                    field +
+                                    " = 'value'"
+                                  : "DELETE FROM " + name) +
                                 " WHERE " +
                                 key +
                                 " = 1;",
@@ -287,15 +320,24 @@ export default function Worksheet({
                 <summary>Supported SQL</summary>
                 <p>
                   Use unqualified table names. CREATE TABLE requires a primary
-                  key. Types include integer, bigint, numeric, text,
-                  varchar(100), boolean, uuid, date and timestamp. Use
-                  REFERENCES for foreign keys. INSERT accepts up to 500 rows of
-                  literal values or DEFAULT. SELECT supports columns or *, WHERE
-                  column = value, ORDER BY one column and LIMIT up to 100.
+                  key. Types include {columnTypes(dialect).join(", ")}.{" "}
+                  {dialect === "MySQL"
+                    ? "Quote identifiers with backticks. Use AUTO_INCREMENT on an integer primary key."
+                    : dialect === "SQLite"
+                      ? "INTEGER PRIMARY KEY generates IDs automatically."
+                      : ""}{" "}
+                  Use REFERENCES for foreign keys. INSERT accepts up to 500 rows
+                  of literal values or DEFAULT. SELECT supports columns or *,
+                  WHERE column = value, ORDER BY one column and LIMIT up to 100.
                   UPDATE accepts literal assignments. UPDATE and DELETE accept
-                  an optional WHERE column = value. TRUNCATE supports CASCADE.
-                  These three operations preview one statement at a time on
-                  temporary copies. Other SQL is disabled.
+                  an optional WHERE column = value.{" "}
+                  {dialect === "PostgreSQL"
+                    ? "TRUNCATE supports CASCADE."
+                    : dialect === "SQLite"
+                      ? "Use DELETE FROM without WHERE to preview all rows."
+                      : "TRUNCATE is blocked when another table references the target."}{" "}
+                  These operations preview one statement at a time on temporary
+                  copies. Other SQL is disabled.
                 </p>
               </details>
             </>

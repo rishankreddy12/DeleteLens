@@ -19,7 +19,32 @@ export function displayCell(value: string | null, type: string) {
   if (!value || !/^(date|timestamp|timestamptz)\b/i.test(type)) return value;
   return value.replace(/^(\d{4})-(\d{2})-(\d{2})(?=$|[T ])/, "$3/$2/$1");
 }
+import dialects from "../cloud/dialects.json";
+export type Dialect = keyof typeof dialects;
+export const columnTypes = (dialect: Dialect = "PostgreSQL") =>
+  dialects[dialect];
+export const dialectActions = (dialect?: Dialect) =>
+  actions.filter((a) => dialect !== "MySQL" || a !== "SET DEFAULT");
+export function quoteFor(dialect?: Dialect) {
+  const mark = dialect === "MySQL" ? "`" : '"';
+  return (name: string) => mark + name.replaceAll(mark, mark + mark) + mark;
+}
+export function typeLabel(type: string, dialect?: Dialect) {
+  if (!dialect || dialect === "PostgreSQL") return type;
+  const names: Record<string, string> =
+    dialect === "MySQL"
+      ? {
+          int4: "INT",
+          int8: "BIGINT",
+          numeric: "DECIMAL",
+          bool: "BOOLEAN",
+          timestamp: "DATETIME",
+        }
+      : { int4: "INTEGER", float4: "REAL" };
+  return names[type] ?? type.toUpperCase();
+}
 export type Workspace = {
+  dialect?: Dialect;
   id: string;
   name: string;
   mode: string;
@@ -72,6 +97,7 @@ export type Table = {
     name: string;
     type: string;
     required: boolean;
+    identity?: boolean;
     initial: string | null;
   }[];
   pk: string[];
@@ -88,6 +114,7 @@ export type FK = {
   onUpdate?: string;
 };
 export type Catalog = {
+  dialect?: Dialect;
   tables: Record<string, Table>;
   relationships: FK[];
   fingerprint: string;

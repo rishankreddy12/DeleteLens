@@ -1,0 +1,25 @@
+{
+  "PostgreSQL": [
+    "integer",
+    "bigint",
+    "text",
+    "numeric",
+    "boolean",
+    "uuid",
+    "date",
+    "timestamp",
+    "varchar(100)"
+  ],
+  "MySQL": [
+    "int",
+    "bigint",
+    "text",
+    "varchar(100)",
+    "decimal",
+    "boolean",
+    "date",
+    "datetime",
+    "timestamp"
+  ],
+  "SQLite": ["integer", "text", "real", "numeric"]
+}

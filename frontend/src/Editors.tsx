@@ -4,7 +4,10 @@ import { X, Plus } from "lucide-react";
 import {
   api,
   cloud,
-  actions,
+  dialectActions,
+  columnTypes,
+  type Dialect,
+  typeLabel,
   fail,
   type Row,
   type Catalog,
@@ -56,6 +59,7 @@ export function Setup({
     queryFn: () => api<{ readers: string[] }>("/session"),
     enabled: cloud,
   });
+  const [dialect, choose] = useState<Dialect>("PostgreSQL");
   const [sandbox, mode] = useState(cloud),
     [ok, check] = useState(false),
     [busy, setBusy] = useState<"test" | "submit" | null>(null);
@@ -122,10 +126,36 @@ export function Setup({
           </label>
         )}
         {sandbox ? (
-          <p>
-            Start with an empty, isolated PostgreSQL schema. Create tables,
-            define keys and add your own records.
-          </p>
+          <>
+            {cloud && (
+              <label>
+                Database type
+                <select
+                  name="dialect"
+                  value={dialect}
+                  onChange={(e) => choose(e.target.value as Dialect)}
+                >
+                  <option>PostgreSQL</option>
+                  <option value="MySQL">MySQL compatibility</option>
+                  <option value="SQLite">SQLite compatibility</option>
+                </select>
+              </label>
+            )}
+            <p>
+              {dialect === "PostgreSQL"
+                ? "Start with an empty, isolated PostgreSQL schema. Create tables, define keys and add your own records."
+                : dialect === "MySQL"
+                  ? "Use backticks, INT, DATETIME and AUTO_INCREMENT."
+                  : "Use INTEGER PRIMARY KEY, AUTOINCREMENT and REAL. Preview DELETE FROM to clear a table."}
+            </p>
+            {dialect !== "PostgreSQL" && (
+              <small>
+                DeleteLens translates supported {dialect} SQL to PostgreSQL.
+                Storage, type checks and previews use PostgreSQL rules. This
+                choice is fixed for this workspace.
+              </small>
+            )}
+          </>
         ) : cloud ? (
           session?.readers.length ? (
             <label>
@@ -280,6 +310,7 @@ function Lookup({
 const field = {
   name: "",
   type: "integer",
+  auto: false,
   pk: false,
   unique: false,
   required: false,
@@ -300,7 +331,9 @@ export function Editor({
   t: Table;
   done: () => void;
 }) {
-  const [cols, set] = useState([{ ...field, name: "id", pk: true }]),
+  const [cols, set] = useState([
+      { ...field, type: columnTypes(cat.dialect)[0], name: "id", pk: true },
+    ]),
     [values, edit] = useState<Row>({}),
     [parent, select] = useState(t?.id);
   const [pairs, map] = useState([{ from: "", to: "" }]);
@@ -348,6 +381,12 @@ export function Editor({
               Table name
               <input name="name" required />
             </label>
+            {cat.dialect === "SQLite" && (
+              <small>
+                Leave a single INTEGER primary key without a default to generate
+                IDs automatically.
+              </small>
+            )}
             <div className="gridbox designer">
               <table>
                 <thead>
@@ -385,19 +424,11 @@ export function Editor({
                           <select
                             aria-label={"Type " + (i + 1)}
                             value={c.type}
-                            onChange={(e) => update({ type: e.target.value })}
+                            onChange={(e) =>
+                              update({ type: e.target.value, auto: false })
+                            }
                           >
-                            {[
-                              "integer",
-                              "bigint",
-                              "text",
-                              "numeric",
-                              "boolean",
-                              "uuid",
-                              "date",
-                              "timestamp",
-                              "varchar(100)",
-                            ].map((v) => (
+                            {columnTypes(cat.dialect).map((v) => (
                               <option key={v}>{v}</option>
                             ))}
                           </select>
@@ -410,12 +441,35 @@ export function Editor({
                                 (k === "pk" ? "Primary key" : k) + " " + (i + 1)
                               }
                               checked={c[k]}
-                              onChange={() => update({ [k]: !c[k] })}
+                              onChange={() =>
+                                update({
+                                  [k]: !c[k],
+                                  ...(k === "pk" ? { auto: false } : {}),
+                                })
+                              }
                             />
                           </td>
                         ))}
                         <td>
+                          {cat.dialect === "MySQL" &&
+                            c.pk &&
+                            ["int", "bigint"].includes(c.type) && (
+                              <label>
+                                <input
+                                  type="checkbox"
+                                  checked={c.auto}
+                                  onChange={(e) =>
+                                    update({
+                                      auto: e.target.checked,
+                                      initial: "",
+                                    })
+                                  }
+                                />
+                                Auto increment
+                              </label>
+                            )}
                           <input
+                            disabled={c.auto}
                             aria-label={"Default " + (i + 1)}
                             placeholder="Optional"
                             value={c.initial}
@@ -444,7 +498,12 @@ export function Editor({
               <button
                 type="button"
                 disabled={cols.length >= 100}
-                onClick={() => set([...cols, field])}
+                onClick={() =>
+                  set([
+                    ...cols,
+                    { ...field, type: columnTypes(cat.dialect)[0] },
+                  ])
+                }
               >
                 <Plus />
                 Column
@@ -470,7 +529,7 @@ export function Editor({
               ))}
             {t.columns.map((c) => (
               <label key={c.name}>
-                {c.name} · {c.type}
+                {c.name} · {typeLabel(c.type, cat.dialect)}
                 <input
                   required={c.required && !c.initial}
                   value={values[c.name] ?? ""}
@@ -529,16 +588,18 @@ export function Editor({
               <label key={n}>
                 {n === "action" ? "On delete" : "On update"}
                 <select name={n} defaultValue="NO ACTION">
-                  {actions.map((a) => (
+                  {dialectActions(cat.dialect).map((a) => (
                     <option key={a}>{a}</option>
                   ))}
                 </select>
               </label>
             ))}
-            <label>
-              <input type="checkbox" name="deferred" />
-              Initially deferred
-            </label>
+            {cat.dialect !== "MySQL" && (
+              <label>
+                <input type="checkbox" name="deferred" />
+                Initially deferred
+              </label>
+            )}
           </>
         )}
         <button className="primary" disabled={saving} aria-busy={saving}>

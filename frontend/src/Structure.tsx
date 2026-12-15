@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { actions, api, type Catalog, type Table } from "./model";
+import {
+  dialectActions,
+  quoteFor,
+  columnTypes,
+  type Dialect,
+  typeLabel,
+  api,
+  type Catalog,
+  type Table,
+} from "./model";
 import { Modal } from "./Editors";
 import { SquareTerminal, TriangleAlert, SlidersHorizontal } from "lucide-react";
 
@@ -22,14 +31,15 @@ type Review = {
   count: string;
   applied: boolean;
 };
-const quote = (name: string) => '"' + name.replaceAll('"', '""') + '"';
 function example(
+  dialect: Dialect | undefined,
   table: string,
   operation: string,
   column: string,
   fk?: string,
   form?: FormData,
 ) {
+  const quote = quoteFor(dialect);
   const prefix = "ALTER TABLE " + quote(table) + "\n  ";
   const name = quote(String(form?.get("name") || "new_column"));
   const type = String(form?.get("type") || "text");
@@ -42,13 +52,19 @@ function example(
       return "";
     case "renameTable":
       return (
-        prefix + "RENAME TO " + (form?.get("name") ? name : '"new_table"') + ";"
+        prefix +
+        "RENAME TO " +
+        (form?.get("name") ? name : quote("new_table")) +
+        ";"
       );
     case "renameColumn":
       return prefix + "RENAME COLUMN " + col + " TO " + name + ";";
     case "type":
+      if (dialect === "MySQL")
+        return prefix + "MODIFY COLUMN " + col + " " + type + ";";
       return prefix + "ALTER COLUMN " + col + " TYPE " + type + ";";
     case "required":
+      if (dialect === "MySQL") return "";
       return (
         prefix +
         "ALTER COLUMN " +
@@ -65,7 +81,12 @@ function example(
         ";"
       );
     case "dropLink":
-      return prefix + "DROP CONSTRAINT " + quote(fk || "constraint_name") + ";";
+      return (
+        prefix +
+        (dialect === "MySQL" ? "DROP FOREIGN KEY " : "DROP CONSTRAINT ") +
+        quote(fk || "constraint_name") +
+        ";"
+      );
     case "dropColumn":
       return prefix + "DROP COLUMN " + col + ";";
     case "dropTable":
@@ -214,6 +235,9 @@ export default function Structure({
         <div className="structureMode">
           <div>
             <strong>
+              {cat.dialect && cat.dialect !== "PostgreSQL"
+                ? cat.dialect + " · "
+                : ""}
               {sqlMode ? "SQL structure editor" : "Use SQL for this change"}
             </strong>
             <small>
@@ -226,9 +250,19 @@ export default function Structure({
             type="button"
             disabled={busy}
             onClick={(e) => {
-              if (!sqlMode && !sql)
+              if (
+                !sqlMode &&
+                !sql &&
+                !(
+                  cat.dialect === "SQLite" &&
+                  ["type", "default", "required", "dropLink"].includes(
+                    operation,
+                  )
+                )
+              )
                 write(
                   example(
+                    cat.dialect,
                     t.name,
                     operation,
                     col.name,
@@ -287,7 +321,7 @@ export default function Structure({
                 {t.columns.map((c) => (
                   <tr key={c.name}>
                     <td>{c.name}</td>
-                    <td>{c.type}</td>
+                    <td>{typeLabel(c.type, cat.dialect)}</td>
                     <td>
                       {t.pk.includes(c.name)
                         ? "Primary key"
@@ -295,7 +329,7 @@ export default function Structure({
                           ? "Required"
                           : "Optional"}
                     </td>
-                    <td>{c.initial ?? "—"}</td>
+                    <td>{c.identity ? "Auto ID" : (c.initial ?? "—")}</td>
                   </tr>
                 ))}
               </tbody>
@@ -306,7 +340,12 @@ export default function Structure({
               <label>
                 Structure SQL
                 <textarea
-                  placeholder={example(t.name, "addColumn", col.name)}
+                  placeholder={example(
+                    cat.dialect,
+                    t.name,
+                    "addColumn",
+                    col.name,
+                  )}
                   autoFocus
                   required
                   spellCheck={false}
@@ -324,7 +363,15 @@ export default function Structure({
                   aria-label="Load SQL template"
                   value=""
                   onChange={(e) => {
-                    write(example(t.name, e.target.value, col.name, fk?.name));
+                    write(
+                      example(
+                        cat.dialect,
+                        t.name,
+                        e.target.value,
+                        col.name,
+                        fk?.name,
+                      ),
+                    );
                     reset();
                   }}
                 >
@@ -334,6 +381,13 @@ export default function Structure({
                   {Object.entries(choices)
                     .filter(
                       ([key]) =>
+                        !(
+                          cat.dialect === "SQLite" &&
+                          ["type", "default", "required", "dropLink"].includes(
+                            key,
+                          )
+                        ) &&
+                        !(cat.dialect === "MySQL" && key === "required") &&
                         !["primary", "rules"].includes(key) &&
                         (key !== "dropLink" || fk),
                     )
@@ -410,18 +464,8 @@ export default function Structure({
               {["type", "addColumn"].includes(operation) && (
                 <label>
                   Data type
-                  <select name="type">
-                    {[
-                      "text",
-                      "integer",
-                      "bigint",
-                      "numeric",
-                      "boolean",
-                      "date",
-                      "timestamp",
-                      "uuid",
-                      "varchar(100)",
-                    ].map((x) => (
+                  <select name="type" defaultValue="text">
+                    {columnTypes(cat.dialect).map((x) => (
                       <option key={x}>{x}</option>
                     ))}
                   </select>
@@ -500,7 +544,7 @@ export default function Structure({
                         <label key={key}>
                           {key === "action" ? "On delete" : "On update"}
                           <select name={key} defaultValue={fk[key]}>
-                            {actions.map((a) => (
+                            {dialectActions(cat.dialect).map((a) => (
                               <option key={a}>{a}</option>
                             ))}
                           </select>

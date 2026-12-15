@@ -1,3 +1,27 @@
+import dialects from "./dialects.json" with { type: "json" };
+export function storageType(type, dialect = "PostgreSQL") {
+  if (
+    dialect === "MySQL" &&
+    typeof type === "string" &&
+    /^varchar\([1-9]\d{0,3}\)$/.test(type)
+  )
+    return type;
+  check(
+    dialects[dialect]?.includes(type),
+    "Unsupported " + dialect + " column type.",
+  );
+  if (type === "int") return "integer";
+  if (type === "datetime") return "timestamp";
+  if (type === "decimal") return "numeric";
+  return type;
+}
+export function checkRules(dialect, b) {
+  if (dialect === "MySQL")
+    check(
+      !b.deferred && ![b.action, b.onUpdate].includes("SET DEFAULT"),
+      "MySQL supports immediate constraints without SET DEFAULT.",
+    );
+}
 export const actions = [
   "CASCADE",
   "RESTRICT",

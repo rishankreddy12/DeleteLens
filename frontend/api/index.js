@@ -52,7 +52,7 @@ export async function dispatch(method, path, params, b, background, account) {
       ? create(b, account)
       : (
           await db(
-            "select id,name,mode,source as host,created from dl_private.workspaces where account_id=$1 order by created desc",
+            "select id,name,mode,dialect,source as host,created from dl_private.workspaces where account_id=$1 order by created desc",
             [account.id],
           )
         ).rows;
@@ -148,7 +148,7 @@ export async function dispatch(method, path, params, b, background, account) {
   if (post && action === "scenarios") {
     check(typeof b.name === "string" && b.name.trim() && b.name.length <= 100);
     await transaction(w.source, false, async (c) =>
-      validate(await catalog(c, schema), b.request),
+      validate(await catalog(c, schema, w.dialect), b.request),
     );
     const key = randomUUID();
     await db(
@@ -180,7 +180,7 @@ export async function dispatch(method, path, params, b, background, account) {
         "select pg_advisory_xact_lock(hashtextextended($1::text,0))",
         [id],
       );
-    const cat = await catalog(c, schema);
+    const cat = await catalog(c, schema, w.dialect);
     if (action === "schema/change") {
       const result = await change(c, schema, cat, b);
       if (result.applied)

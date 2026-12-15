@@ -8,6 +8,11 @@ export function validate(cat, r) {
       r.keys.length <= 500,
     "Select between one and 500 records.",
   );
+  check(
+    cat.dialect !== "MySQL" ||
+      !Object.values(r.overrides || {}).includes("SET DEFAULT"),
+    "MySQL does not support SET DEFAULT.",
+  );
   const root = table(cat, r.tableId);
   check(
     root.pk.length &&

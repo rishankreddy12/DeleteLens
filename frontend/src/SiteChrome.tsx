@@ -181,7 +181,9 @@ const guide: Card[] = [
     Database,
     "New workspace",
     "Workspaces → New workspace",
-    "Give your database a name. Start with empty tables or, if configured, select a read-only connection.",
+    cloud
+      ? "Choose a name and SQL mode. PostgreSQL is the default. MySQL and SQLite compatibility translate supported statements to PostgreSQL. Only PostgreSQL supports external read-only connections."
+      : "Choose a name and create a PostgreSQL workspace or connect a read-only source.",
     "Create a workspace",
     "new",
   ],
@@ -231,7 +233,7 @@ const guide: Card[] = [
           SquareTerminal,
           "SQL editor",
           "Sidebar → SQL editor",
-          "In an editable workspace, run supported CREATE, INSERT and SELECT statements. Enter one UPDATE, DELETE or TRUNCATE to preview its impact. Successful CREATE and INSERT statements change the workspace.",
+          "In an editable workspace, run supported CREATE, INSERT and SELECT statements. Preview one UPDATE, DELETE or TRUNCATE at a time. For SQLite mode, use DELETE FROM without a WHERE clause to preview clearing a table. Successful CREATE and INSERT statements change the workspace.",
           "Open SQL editor",
           "sql",
         ],
@@ -294,7 +296,7 @@ const about: Card[] = [
     Network,
     "See the connections",
     "Schema",
-    "DeleteLens maps PostgreSQL foreign keys so you can see how records in one table relate to another. Start by exploring a workspace’s schema.",
+    "DeleteLens maps relational database foreign keys so you can see how records in one table relate to another. Start by exploring a workspace’s schema.",
     "Explore workspaces",
     home,
   ],
@@ -412,7 +414,7 @@ const privacy: Card[] = cloud
 const pages = {
   about: [
     "About DeleteLens",
-    "Explore PostgreSQL dependencies and see what a change could affect before you make it.",
+    "Explore relational database dependencies and see what a change could affect before you make it.",
     about,
   ],
   privacy: [

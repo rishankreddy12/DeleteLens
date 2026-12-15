@@ -152,7 +152,9 @@ export async function simulate(c, cat, target, cmd) {
               cat.tables[f.child].name +
               " references " +
               target.name +
-              ". TRUNCATE requires CASCADE.";
+              (cat.dialect === "MySQL"
+                ? ". MySQL blocks TRUNCATE on a referenced table."
+                : ". TRUNCATE requires CASCADE.");
             addLink(f, "BLOCKED");
             continue;
           }

@@ -2,14 +2,14 @@ import { simulate } from "./impact.mjs";
 import { catalog, check, column, edit, q, relation, table } from "./schema.mjs";
 
 // Parse the whole script before running it. No user-entered SQL is sent to pg.
-function reader(sql) {
+function reader(sql, dialect = "PostgreSQL") {
   check(
     typeof sql === "string" && sql.length <= 64000,
     "Enter up to 64,000 characters.",
   );
   const tokens = [],
     re =
-      /\s+|--[^\r\n]*|'(?:[^']|'')*'|"[a-zA-Z_]\w*"|[a-zA-Z_]\w*|[+-]?\d+(?:\.\d+)?|[(),;*=]/y;
+      /\s+|--[^\r\n]*|'(?:[^']|'')*'|`[a-zA-Z_]\w*`|"[a-zA-Z_]\w*"|[a-zA-Z_]\w*|[+-]?\d+(?:\.\d+)?|[(),;*=]/y;
   for (let i = 0; i < sql.length;) {
     re.lastIndex = i;
     const token = re.exec(sql)?.[0];
@@ -24,17 +24,26 @@ function reader(sql) {
   function id() {
     const raw = tokens[pos++] || "";
     check(
-      /^"?[a-zA-Z_]/.test(raw),
+      /^["`]?[a-zA-Z_]/.test(raw) &&
+        !(dialect === "PostgreSQL" && raw.startsWith("`")) &&
+        !(dialect === "MySQL" && raw.startsWith('"')),
       "Expected a table or column name at token " + pos + ".",
     );
-    const n = raw.startsWith('"') ? raw.slice(1, -1) : raw.toLowerCase();
+    const n = /^["`]/.test(raw)
+      ? raw.slice(1, -1)
+      : dialect === "PostgreSQL"
+        ? raw.toLowerCase()
+        : raw;
     check(
       n.length <= 63 && !["__proto__", "constructor", "prototype"].includes(n),
       "Unsupported identifier.",
     );
     return n;
   }
-  const lookup = () => (tokens[pos]?.startsWith('"') ? '"' + id() : id());
+  const lookup = () =>
+    dialect === "PostgreSQL" && tokens[pos]?.startsWith('"')
+      ? '"' + id()
+      : id();
   function literal() {
     if (take("NULL")) return null;
     const v = tokens[pos++] || "";
@@ -57,14 +66,20 @@ function reader(sql) {
     return names;
   }
   function dataType() {
-    const kind = id();
+    const kind = id().toLowerCase();
+    if (dialect === "MySQL" && ["integer", "int"].includes(kind)) return "int";
+    if (dialect === "MySQL" && kind === "numeric") return "decimal";
     if (kind === "int") return "integer";
     if (kind === "bool") return "boolean";
     if (kind === "varchar") {
       need("(");
-      need("100");
+      const size = tokens[pos++];
+      check(
+        size === "100" || (dialect === "MySQL" && /^[1-9]\d{0,3}$/.test(size)),
+        "Use a supported VARCHAR length.",
+      );
       need(")");
-      return "varchar(100)";
+      return "varchar(" + size + ")";
     }
     return kind;
   }
@@ -100,7 +115,7 @@ function resolve(names, n) {
 
 // Convert a single DDL statement into the same restricted operations as the form.
 export function parseStructure(sql, cat, t) {
-  const r = reader(sql);
+  const r = reader(sql, cat.dialect);
   const { take, need, id, lookup, literal, dataType } = r;
   const drop = take("DROP");
   if (!drop) need("ALTER");
@@ -134,6 +149,10 @@ export function parseStructure(sql, cat, t) {
       need("TO");
       return { operation: "renameColumn", column, name: id() };
     }
+    if (cat.dialect === "MySQL" && take("MODIFY")) {
+      take("COLUMN");
+      return { operation: "type", column: field(), type: dataType() };
+    }
     if (take("ADD")) {
       take("COLUMN");
       const change = {
@@ -155,7 +174,9 @@ export function parseStructure(sql, cat, t) {
       return change;
     }
     if (take("DROP")) {
-      if (take("CONSTRAINT")) {
+      const foreign = cat.dialect === "MySQL" && take("FOREIGN");
+      if (foreign) need("KEY");
+      if (foreign || take("CONSTRAINT")) {
         const outgoing = cat.relationships.filter((f) => f.child === t.id);
         const name = resolve(
           outgoing.map((f) => f.name),
@@ -171,6 +192,10 @@ export function parseStructure(sql, cat, t) {
       take("RESTRICT");
       return { operation: "dropColumn", column };
     }
+    check(
+      cat.dialect !== "SQLite",
+      "Use the form for this change in SQLite mode.",
+    );
     need("ALTER");
     take("COLUMN");
     const column = field();
@@ -192,8 +217,8 @@ export function parseStructure(sql, cat, t) {
   return change;
 }
 
-export function parse(sql) {
-  const r = reader(sql);
+export function parse(sql, dialect = "PostgreSQL") {
+  const r = reader(sql, dialect);
   const { tokens, take, need, id, lookup, literal, list, unique, dataType } = r;
   function reference(from) {
     need("REFERENCES");
@@ -248,6 +273,12 @@ export function parse(sql) {
           } else if (take("NOT")) {
             need("NULL");
             f.required = true;
+          } else if (
+            (dialect === "MySQL" && take("AUTO_INCREMENT")) ||
+            (dialect === "SQLite" && take("AUTOINCREMENT"))
+          ) {
+            check(!f.auto, "Duplicate automatic ID.");
+            f.auto = true;
           } else if (take("UNIQUE")) f.unique = true;
           else if (take("DEFAULT")) {
             f.initial = literal();
@@ -274,9 +305,14 @@ export function parse(sql) {
       return { kind: "create", name, columns, refs };
     }
     if (take("TRUNCATE")) {
+      check(dialect !== "SQLite", "Use DELETE FROM table_name in SQLite mode.");
       take("TABLE");
       const name = lookup();
       const cascade = take("CASCADE");
+      check(
+        dialect !== "MySQL" || !cascade,
+        "MySQL does not support TRUNCATE CASCADE.",
+      );
       if (!cascade) take("RESTRICT");
       return { kind: "TRUNCATE", name, cascade };
     }
@@ -375,7 +411,7 @@ export async function worksheet(c, schema, cat, b) {
   };
   const commands =
     b.sql !== undefined
-      ? parse(b.sql)
+      ? parse(b.sql, cat.dialect)
       : [{ kind: "insert", name: b.name, cols: b.columns, rows: b.rows }];
   const preview = commands.some((cmd) =>
     ["DELETE", "UPDATE", "TRUNCATE"].includes(cmd.kind),
@@ -389,7 +425,7 @@ export async function worksheet(c, schema, cat, b) {
   for (const cmd of commands) {
     if (cmd.kind === "create") {
       await edit(c, schema, cat, "tables", cmd);
-      cat = await catalog(c, schema);
+      cat = await catalog(c, schema, cat.dialect);
       for (const fk of cmd.refs)
         await edit(c, schema, cat, "relationships", {
           ...fk,
@@ -448,6 +484,8 @@ export async function worksheet(c, schema, cat, b) {
           (count += cmd.rows.length) <= 500,
         "Insert 1–500 rows per batch.",
       );
+      const identity = t.columns.find((f) => f.identity);
+      const autoIndex = identity ? cols.indexOf(identity.name) : -1;
       const tuples = cmd.rows.map((row, i) => {
         check(
           Array.isArray(row) && row.length === cols.length,
@@ -456,7 +494,9 @@ export async function worksheet(c, schema, cat, b) {
         return (
           "(" +
           row
-            .map((v) => {
+            .map((v, j) => {
+              if (j === autoIndex && v === null && cat.dialect !== "PostgreSQL")
+                return "DEFAULT";
               if (v === undefined || (b.sql === undefined && v === ""))
                 return "DEFAULT";
               check(v === null || typeof v === "string", "Invalid cell value.");
@@ -475,6 +515,30 @@ export async function worksheet(c, schema, cat, b) {
           tuples.join(","),
         params,
       );
+      if (
+        autoIndex >= 0 &&
+        cat.dialect !== "PostgreSQL" &&
+        cmd.rows.some((row) => row[autoIndex] != null && row[autoIndex] !== "")
+      ) {
+        const key = field(identity.name);
+        const {
+          rows: [{ next }],
+        } = await c.query(
+          "select greatest(max(" +
+            key +
+            ")::numeric+1,1)::text as next from " +
+            relation(t),
+        );
+        check(/^\d+$/.test(next));
+        await c.query(
+          "alter table " +
+            relation(t) +
+            " alter column " +
+            key +
+            " restart with " +
+            next,
+        );
+      }
       results.push({
         message: "Inserted " + cmd.rows.length + " into " + t.name,
       });

@@ -36,6 +36,7 @@ import {
   signOut,
   displayDate,
   displayCell,
+  typeLabel,
   cloud,
   fail,
   useNotice,
@@ -188,7 +189,7 @@ function Rows({
                       {c.name}{" "}
                       <small>
                         {t.pk.includes(c.name) ? "PK · " : ""}
-                        {c.type}
+                        {typeLabel(c.type, cat.dialect)}
                       </small>
                     </th>
                   ))}
@@ -736,7 +737,9 @@ function Studio({
             </label>
             <small>
               {!sandbox && (cloud ? w.host : w.host + " / " + w.db) + " · "}
-              PostgreSQL 18
+              {w.dialect && w.dialect !== "PostgreSQL"
+                ? w.dialect + " compatibility · PostgreSQL storage"
+                : "PostgreSQL"}
             </small>
             <p>
               {cloud
@@ -858,7 +861,9 @@ function Studio({
                 Select records and choose Preview deletion to trace related
                 rows.
                 {sandbox && cloud
-                  ? " Or preview an UPDATE, DELETE or TRUNCATE statement in the SQL editor."
+                  ? cat?.dialect === "SQLite"
+                    ? " Or preview an UPDATE or DELETE statement in the SQL editor."
+                    : " Or preview an UPDATE, DELETE or TRUNCATE statement in the SQL editor."
                   : ""}{" "}
                 Red arrows show affected paths. Your data stays unchanged.
               </p>
@@ -1013,6 +1018,7 @@ function Studio({
             cloud &&
             (task === "Add records" || task === "SQL editor") ? (
             <Worksheet
+              dialect={cat.dialect}
               initial={draft}
               preview={(report, sql) => {
                 setQuery({ report, sql });
@@ -1384,7 +1390,8 @@ function App({ guest = false }: { guest?: boolean }) {
                       </div>
                       <h3>{x.name}</h3>
                       <small>
-                        {x.db || "PostgreSQL"} · {displayDate(x.created)}
+                        {x.db || x.dialect || "PostgreSQL"} ·{" "}
+                        {displayDate(x.created)}
                       </small>
                     </button>
                     {cloud && (
@@ -1414,9 +1421,9 @@ function App({ guest = false }: { guest?: boolean }) {
                 <Database />
                 <h2>Connect your first database</h2>
                 <p>
-                  Use a read-only PostgreSQL account to inspect records. You can
-                  also create an empty, isolated sandbox to design your own
-                  tables.
+                  {cloud
+                    ? "Create a PostgreSQL workspace or choose MySQL or SQLite compatibility to design tables with familiar SQL."
+                    : "Create a PostgreSQL workspace or connect a read-only database."}
                 </p>
                 <button className="primary" onClick={() => set(true)}>
                   Set up a workspace <ArrowUpRight />

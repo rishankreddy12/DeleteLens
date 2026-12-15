@@ -122,6 +122,7 @@ export function initialize() {
    expires timestamptz not null, primary key(recipient,purpose));
  create index if not exists dl_email_expiry on dl_private.email_codes(expires);
  create table if not exists dl_private.workspaces(id uuid primary key,name text not null,mode text not null check(mode in ('SANDBOX','CONNECTED')),source text,created timestamptz not null default now());
+ alter table dl_private.workspaces add column if not exists dialect text not null default 'PostgreSQL' check(dialect in ('PostgreSQL','MySQL','SQLite'));
  alter table dl_private.workspaces add column if not exists account_id uuid references dl_private.accounts(id);
  create index if not exists dl_workspace_account on dl_private.workspaces(account_id,created desc);
  create table if not exists dl_private.schema_shares(
@@ -189,7 +190,7 @@ export async function create(b, account) {
     await transaction(source, false, (c) => catalog(c, null));
   }
   return transaction(null, true, (c) =>
-    createWorkspace(c, account, b.name.trim(), source, id),
+    createWorkspace(c, account, b.name.trim(), source, id, b.dialect),
   );
 }
 export async function createWorkspace(
@@ -198,7 +199,13 @@ export async function createWorkspace(
   title,
   source = null,
   id = randomUUID(),
+  dialect = "PostgreSQL",
 ) {
+  check(
+    ["PostgreSQL", "MySQL", "SQLite"].includes(dialect) &&
+      (!source || dialect === "PostgreSQL"),
+    "Choose a supported workspace dialect. External connections require PostgreSQL.",
+  );
   await c.query("select id from dl_private.accounts where id=$1 for update", [
     account.id,
   ]);
@@ -218,8 +225,8 @@ export async function createWorkspace(
   const {
     rows: [w],
   } = await c.query(
-    "insert into dl_private.workspaces(id,name,mode,source,account_id) values($1,$2,$3,$4,$5) returning id,name,mode,source as host,created",
-    [id, title, source ? "CONNECTED" : "SANDBOX", source, account.id],
+    "insert into dl_private.workspaces(id,name,mode,source,account_id,dialect) values($1,$2,$3,$4,$5,$6) returning id,name,mode,dialect,source as host,created",
+    [id, title, source ? "CONNECTED" : "SANDBOX", source, account.id, dialect],
   );
   await c.query(
     "insert into dl_private.events(workspace,action) values($1,'CREATE')",
@@ -245,6 +252,11 @@ export async function changeState(w, id, result) {
   );
 }
 export async function enqueue(w, r) {
+  check(
+    w.dialect !== "MySQL" ||
+      !Object.values(r.overrides || {}).includes("SET DEFAULT"),
+    "MySQL does not support SET DEFAULT.",
+  );
   check(
     r.operation === "DELETE" &&
       Array.isArray(r.keys) &&
@@ -292,7 +304,7 @@ export async function preview(w, id, r) {
   try {
     const result = await transaction(w.source, false, async (c) => {
       const snapshot = new Date().toISOString();
-      const cat = await catalog(c, schemaOf(w));
+      const cat = await catalog(c, schemaOf(w), w.dialect);
       if (cat.fingerprint !== r.fingerprint) return { state: "STALE" };
       validate(cat, r);
       const baseline = await analyze(c, cat, r, {}, guard);

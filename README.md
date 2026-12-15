@@ -1,8 +1,20 @@
 # DeleteLens
 
-DeleteLens visualizes PostgreSQL relationships and previews how deleting a record could affect the rest of a database. Select a row and follow the animated red arrows to see which records would be deleted, updated or block the operation.
+DeleteLens visualizes relational database dependencies and previews how deleting a record could affect the rest of a database. Select a row and follow the animated red arrows to see which records would be deleted, updated or block the operation.
 
 [DeleteLens on Vercel](https://deletelens.vercel.app) · [Cloud deployment and verification](docs/CLOUD.md) · [Implementation plan](docs/IMPLEMENTATION_PLAN.md)
+
+## Database types on the website
+
+Sign in and choose **New workspace → Database type**. Each workspace keeps its selection, including when someone imports a shared structure. Existing workspaces default to PostgreSQL.
+
+| Mode | What changes |
+| --- | --- |
+| PostgreSQL | Default SQL templates, PostgreSQL types and support for `TRUNCATE ... CASCADE` previews |
+| MySQL compatibility | Backtick identifiers, `AUTO_INCREMENT`, `DATETIME`, `VARCHAR(n)` and MySQL foreign key restrictions |
+| SQLite compatibility | `INTEGER PRIMARY KEY` automatic IDs, `REAL` and a **Delete all** preview using `DELETE FROM` |
+
+The compatibility modes translate a restricted SQL subset to PostgreSQL. PostgreSQL handles storage, constraints and simulation. Native type coercion, collation, automatic ID allocation and other engine-specific behavior can differ. Use these previews to explore dependencies and verify production changes on the target database engine. External read-only connections and the Windows edition still use PostgreSQL.
 
 ## Features
 

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Download, GitCompare, Bookmark } from "lucide-react";
 import {
-  actions,
+  dialectActions,
   displayDate,
   label,
   paths,
@@ -59,7 +59,7 @@ function Summary({ report, title }: { report: Report; title: string }) {
       </div>
       {blocked ? (
         <p>
-          PostgreSQL would reject the entire deletion. The diagram shows{" "}
+          The database would reject the entire deletion. The diagram shows{" "}
           {s.directDeletes} selected and {s.cascadeDeletes} potential cascading
           deletions. No rows would change.
         </p>
@@ -205,7 +205,7 @@ export default function Impact({
                 set(r);
               }}
             >
-              {actions.map((a) => (
+              {dialectActions(cat.dialect).map((a) => (
                 <option key={a}>{a}</option>
               ))}
             </select>

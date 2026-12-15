@@ -197,3 +197,38 @@ test("structure SQL stays scoped, reviewed and dependency-aware",async()=>{
  await review(remove,{apply:true,count:"1",confirm:verified.confirm})
  assert.deepEqual((await query("SELECT * FROM students")).results[0].rows,[["1","Sam"]])
 })
+
+test("dialect choice is scoped, saved, and preserved on schema import",async()=>{
+ await assert.rejects(call("workspaces",{name:"Invalid",mode:"SANDBOX",dialect:"unknown"}),/dialect/);
+ for(const dialect of ["MySQL","SQLite"]){
+ const mysql=dialect==="MySQL";
+ const w=await call("workspaces",{name:dialect,mode:"SANDBOX",dialect});
+ assert.equal(w.dialect,dialect);
+ assert.equal((await call("workspaces")).find(x=>x.id===w.id).dialect,dialect);
+ const path="workspaces/"+w.id+"/",sql=text=>call(path+"worksheet",{sql:text});
+ const parent=mysql?"`Students`":'"Students"';
+ await sql("CREATE TABLE "+parent+" (id "+(mysql?"INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(255), joined DATETIME":"INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, score REAL")+"); INSERT INTO students (name) VALUES ('A'),('B'); CREATE TABLE classes (id INT PRIMARY KEY, student_id INT, FOREIGN KEY(student_id) REFERENCES Students(id) ON DELETE CASCADE ON UPDATE CASCADE); INSERT INTO classes VALUES (10,1)");
+ const cat=await call(path+"schema");
+ assert.equal(cat.dialect,dialect);
+ const t=Object.values(cat.tables).find(x=>x.name==="Students");
+ assert.equal(t.columns[0].identity,true);
+ assert.equal((await sql("delete from "+parent+" where id=1")).impact.tables.length,2);
+ assert.equal((await sql("update students set id=3 where id=1")).impact.tables.length,2);
+ assert.deepEqual((await sql("select id from students order by id")).results[0].rows,[["1"],["2"]]);
+ await sql("insert into students(id,name) values(10,'C');insert into students(name) values('D')");
+ assert.deepEqual((await sql("select id from students where name='D'")).results[0].rows,[["11"]]);
+ if(mysql){
+ await assert.rejects(sql("truncate students cascade"),/CASCADE/);
+ assert.match((await sql("truncate students")).impact.blocked,/MySQL/);
+ await sql("insert into students(name) values ('Long name')");
+ await assert.rejects(call(path+"schema/change",{operation:"sql",tableId:t.id,fingerprint:cat.fingerprint,sql:"ALTER TABLE Students MODIFY COLUMN name VARCHAR(4)",apply:false}),/longer than 4/);
+ await assert.rejects(sql("create table bad(id INT PRIMARY KEY, ref INT REFERENCES Students(id) ON DELETE SET DEFAULT)"),/SET DEFAULT/);
+ }else await assert.rejects(sql("truncate students"),/DELETE FROM/);
+ const review=await call(path+"schema/change",{operation:"sql",tableId:t.id,fingerprint:cat.fingerprint,sql:"ALTER TABLE "+parent+" ADD COLUMN extra "+(mysql?"DATETIME":"REAL"),apply:false});
+ assert.equal(review.applied,false);
+ const {code}=await call(path+"share",{action:"generate"});
+ const copy=await call("workspaces/import",{code});
+ assert.equal(copy.dialect,dialect);
+ assert.equal((await call("workspaces/"+copy.id+"/schema")).relationships.length,1);
+ }
+})

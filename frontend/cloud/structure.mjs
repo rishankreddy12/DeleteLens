@@ -1,17 +1,16 @@
-import { check, table, column, q, name, relation, actions } from "./schema.mjs";
+import {
+  check,
+  table,
+  column,
+  q,
+  name,
+  relation,
+  actions,
+  storageType,
+  checkRules,
+} from "./schema.mjs";
 import { parseStructure } from "./worksheet.mjs";
 
-const allowed = [
-  "integer",
-  "bigint",
-  "numeric",
-  "text",
-  "boolean",
-  "date",
-  "timestamp",
-  "uuid",
-  "varchar(100)",
-];
 function identifier(n) {
   check(
     typeof n === "string" &&
@@ -20,10 +19,7 @@ function identifier(n) {
   );
   return name(n);
 }
-function type(n) {
-  check(allowed.includes(n), "Unsupported column type.");
-  return n;
-}
+
 async function literal(c, v) {
   check(
     typeof v === "string" && v.length <= 500 && !v.includes("\0"),
@@ -69,7 +65,7 @@ export async function change(c, schema, cat, b) {
         "add column " +
           identifier(b.name) +
           " " +
-          type(b.type) +
+          storageType(b.type, cat.dialect) +
           (b.initial !== ""
             ? " default " + (await literal(c, b.initial))
             : "") +
@@ -105,7 +101,7 @@ export async function change(c, schema, cat, b) {
           : "Set default for " + b.column + " to " + b.initial;
       break;
     case "type": {
-      const next = type(b.type);
+      const next = storageType(b.type, cat.dialect);
       const current = column(t, b.column);
       check(
         !foreign.some(
@@ -115,19 +111,21 @@ export async function change(c, schema, cat, b) {
         ),
         "Remove the referencing relationship before changing this type.",
       );
-      check(
-        next !== "varchar(100)" ||
-          !(
-            await c.query(
-              "select 1 from " +
-                rel +
-                " where length(" +
-                col() +
-                "::text)>100 limit 1",
-            )
-          ).rowCount,
-        "Some values are longer than 100 characters.",
-      );
+      const limit = /^varchar\((\d+)\)$/.exec(next)?.[1];
+      if (limit) {
+        const tooLong = await c.query(
+          "select 1 from " +
+            rel +
+            " where length(" +
+            col() +
+            "::text)>$1 limit 1",
+          [Number(limit)],
+        );
+        check(
+          !tooLong.rowCount,
+          "Some values are longer than " + limit + " characters.",
+        );
+      }
       effect(alter() + "type " + next + " using " + col() + "::" + next);
       confirm = t.name + "." + b.column;
       message =
@@ -193,6 +191,7 @@ export async function change(c, schema, cat, b) {
       check(parent.schema === schema);
       effect("drop constraint " + q(fk.name) + " restrict");
       if (b.operation === "rules") {
+        checkRules(cat.dialect, b);
         check(actions.includes(b.action) && actions.includes(b.onUpdate));
         effect(
           "add constraint " +

@@ -94,7 +94,7 @@ async function snapshot(c, w) {
       deferred: f.deferred,
     };
   });
-  return { name: w.name, tables, relationships };
+  return { name: w.name, dialect: w.dialect, tables, relationships };
 }
 export async function share(w, method, body) {
   if (method === "GET") {
@@ -145,6 +145,9 @@ export async function importStructure(account, body) {
       c,
       account,
       title || name.slice(0, 93) + " (copy)",
+      null,
+      undefined,
+      share.snapshot.dialect,
     );
     const ref = (n) => q(schemaOf(w)) + "." + q(n);
     const defaults = tables.flatMap((t) => t.columns.map((col) => col.initial));
