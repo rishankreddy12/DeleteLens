@@ -56,10 +56,15 @@ export function Setup({
 }) {
   const { data: session } = useQuery({
     queryKey: ["cloud-session"],
-    queryFn: () => api<{ readers: string[] }>("/session"),
+    queryFn: () =>
+      api<{ readers: string[]; engines?: Partial<Record<Dialect, boolean>> }>(
+        "/session",
+      ),
     enabled: cloud,
   });
   const [dialect, choose] = useState<Dialect>("PostgreSQL");
+  const unavailable =
+    dialect !== "PostgreSQL" && session?.engines?.[dialect] !== true;
   const [sandbox, mode] = useState(cloud),
     [ok, check] = useState(false),
     [busy, setBusy] = useState<"test" | "submit" | null>(null);
@@ -136,8 +141,12 @@ export function Setup({
                   onChange={(e) => choose(e.target.value as Dialect)}
                 >
                   <option>PostgreSQL</option>
-                  <option value="MySQL">MySQL compatibility</option>
-                  <option value="SQLite">SQLite compatibility</option>
+                  <option value="MySQL">
+                    MySQL{session?.engines?.MySQL ? "" : " (not configured)"}
+                  </option>
+                  <option value="SQLite">
+                    SQLite{session?.engines?.SQLite ? "" : " (not configured)"}
+                  </option>
                 </select>
               </label>
             )}
@@ -150,9 +159,16 @@ export function Setup({
             </p>
             {dialect !== "PostgreSQL" && (
               <small>
-                DeleteLens translates supported {dialect} SQL to PostgreSQL.
-                Storage, type checks and previews use PostgreSQL rules. This
-                choice is fixed for this workspace.
+                {unavailable
+                  ? "Native " +
+                    dialect +
+                    " storage is not configured. " +
+                    (dialect === "MySQL"
+                      ? "The site operator must connect a MySQL server."
+                      : "Please contact the site operator.")
+                  : dialect === "SQLite"
+                    ? "Native SQLite · Private database file, up to 8 MB."
+                    : "Native MySQL · Tables and queries run on the configured MySQL server."}
               </small>
             )}
           </>
@@ -224,7 +240,11 @@ export function Setup({
           <button
             className="primary"
             aria-busy={busy === "submit"}
-            disabled={!!busy || (cloud && !sandbox && !session?.readers.length)}
+            disabled={
+              !!busy ||
+              (cloud && sandbox && unavailable) ||
+              (cloud && !sandbox && !session?.readers.length)
+            }
           >
             {locked ? "Unlock" : "Create workspace"}
           </button>

@@ -182,7 +182,7 @@ const guide: Card[] = [
     "New workspace",
     "Workspaces → New workspace",
     cloud
-      ? "Choose a name and SQL mode. PostgreSQL is the default. MySQL and SQLite compatibility translate supported statements to PostgreSQL. Only PostgreSQL supports external read-only connections."
+      ? "Choose a name and SQL mode. PostgreSQL is the default. Native SQLite uses a private file and native MySQL requires a configured server. Older compatibility workspaces still use PostgreSQL."
       : "Choose a name and create a PostgreSQL workspace or connect a read-only source.",
     "Create a workspace",
     "new",
@@ -354,8 +354,8 @@ const privacy: Card[] = cloud
       [
         Database,
         "Workspace data",
-        "Managed PostgreSQL",
-        "Your tables, records and saved reports are associated with your account. Configured external sources are read-only. Preview reports can include record identifiers and affected values.",
+        "Database engines",
+        "Native SQLite files use private object storage. Native MySQL tables use a MySQL server. PostgreSQL holds accounts, schema metadata, saved reports, PostgreSQL tables and older compatibility workspaces. Configured external sources are read-only. Preview reports can include record identifiers and affected values.",
         "View workspaces",
         home,
       ],

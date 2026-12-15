@@ -111,7 +111,14 @@ export async function share(w, method, body) {
     return { expires: null };
   }
   check(body.action === "generate");
-  const copy = await transaction(w.source, false, (c) => snapshot(c, w));
+  const copy = w.native_state
+    ? {
+        native: true,
+        dialect: w.dialect,
+        name: w.name,
+        cat: w.native_state.cat,
+      }
+    : await transaction(w.source, false, (c) => snapshot(c, w));
   await db("delete from dl_private.schema_shares where expires<=now()");
   const code = randomBytes(18).toString("base64url");
   const {
@@ -148,7 +155,9 @@ export async function importStructure(account, body) {
       null,
       undefined,
       share.snapshot.dialect,
+      share.snapshot.native ? share.snapshot.cat : false,
     );
+    if (share.snapshot.native) return w;
     const ref = (n) => q(schemaOf(w)) + "." + q(n);
     const defaults = tables.flatMap((t) => t.columns.map((col) => col.initial));
     const literals = await c.query(

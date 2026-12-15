@@ -738,7 +738,10 @@ function Studio({
             <small>
               {!sandbox && (cloud ? w.host : w.host + " / " + w.db) + " · "}
               {w.dialect && w.dialect !== "PostgreSQL"
-                ? w.dialect + " compatibility · PostgreSQL storage"
+                ? w.dialect +
+                  (w.native
+                    ? " · Native"
+                    : " compatibility · PostgreSQL storage")
                 : "PostgreSQL"}
             </small>
             <p>
@@ -1018,6 +1021,7 @@ function Studio({
             cloud &&
             (task === "Add records" || task === "SQL editor") ? (
             <Worksheet
+              native={cat.native}
               dialect={cat.dialect}
               initial={draft}
               preview={(report, sql) => {
@@ -1390,8 +1394,14 @@ function App({ guest = false }: { guest?: boolean }) {
                       </div>
                       <h3>{x.name}</h3>
                       <small>
-                        {x.db || x.dialect || "PostgreSQL"} ·{" "}
-                        {displayDate(x.created)}
+                        {x.db ||
+                          (x.dialect || "PostgreSQL") +
+                            (x.dialect && x.dialect !== "PostgreSQL"
+                              ? x.native
+                                ? " · Native"
+                                : " · Compatibility"
+                              : "")}{" "}
+                        · {displayDate(x.created)}
                       </small>
                     </button>
                     {cloud && (
@@ -1422,7 +1432,7 @@ function App({ guest = false }: { guest?: boolean }) {
                 <h2>Connect your first database</h2>
                 <p>
                   {cloud
-                    ? "Create a PostgreSQL workspace or choose MySQL or SQLite compatibility to design tables with familiar SQL."
+                    ? "Create a PostgreSQL workspace or choose native MySQL or SQLite when configured to design tables with familiar SQL."
                     : "Create a PostgreSQL workspace or connect a read-only database."}
                 </p>
                 <button className="primary" onClick={() => set(true)}>

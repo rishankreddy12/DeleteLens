@@ -1,3 +1,4 @@
+import { startNative, nativeAnalysis, retire, collect } from "./native.mjs";
 import pg from "pg";
 import { randomUUID } from "node:crypto";
 import { check, q, catalog } from "./schema.mjs";
@@ -58,7 +59,9 @@ function pool(reader) {
 export async function transaction(reader, write, fn) {
   check(!reader || !write, "Read-only workspace.", 403);
   const c = await pool(reader).connect();
-  let broken = false;
+  let broken = false,
+    committing = false,
+    committed = false;
   try {
     const begin = write
       ? "begin"
@@ -83,7 +86,9 @@ export async function transaction(reader, write, fn) {
       check(r.safe, "This source must use a dedicated read-only role.", 403);
     }
     const out = await fn(c);
+    committing = true;
     await c.query("commit");
+    committed = true;
     return out;
   } catch (e) {
     try {
@@ -93,7 +98,14 @@ export async function transaction(reader, write, fn) {
     }
     throw e;
   } finally {
+    const clean = c.collectNative,
+      undo = c.nativeRollback;
+    delete c.collectNative;
+    delete c.nativeRollback;
     c.release(broken);
+    if (!committing && undo) await Promise.allSettled(undo.map((fn) => fn()));
+    if (committed && clean)
+      await collect(db).catch(() => console.error("Native cleanup pending"));
   }
 }
 let initialized;
@@ -124,6 +136,8 @@ export function initialize() {
  create table if not exists dl_private.workspaces(id uuid primary key,name text not null,mode text not null check(mode in ('SANDBOX','CONNECTED')),source text,created timestamptz not null default now());
  alter table dl_private.workspaces add column if not exists dialect text not null default 'PostgreSQL' check(dialect in ('PostgreSQL','MySQL','SQLite'));
  alter table dl_private.workspaces add column if not exists account_id uuid references dl_private.accounts(id);
+ alter table dl_private.workspaces add column if not exists native_state jsonb;
+ create table if not exists dl_private.native_gc(rev text primary key,dialect text not null,ids text[] not null,created timestamptz default now());
  create index if not exists dl_workspace_account on dl_private.workspaces(account_id,created desc);
  create table if not exists dl_private.schema_shares(
    workspace uuid primary key references dl_private.workspaces on delete cascade,
@@ -140,12 +154,14 @@ export function initialize() {
 }
 export const db = (sql, args) => pool(null).query(sql, args);
 export const schemaOf = (w) =>
-  w.mode === "SANDBOX" ? "dl_" + w.id.replaceAll("-", "") : null;
+  w.mode === "SANDBOX" && !w.native_state && !w.native
+    ? "dl_" + w.id.replaceAll("-", "")
+    : null;
 
 // Only schema names derived from locked, owned database rows reach the DDL.
 export async function removeOwned(c, accountId, workspaceId, confirmation) {
   const { rows } = await c.query(
-    "select id,mode,name from dl_private.workspaces where account_id=$1 and ($2::uuid is null or id=$2) order by id for update",
+    "select id,mode,name,native_state from dl_private.workspaces where account_id=$1 and ($2::uuid is null or id=$2) order by id for update",
     [accountId, workspaceId],
   );
   if (workspaceId !== null) {
@@ -157,6 +173,7 @@ export async function removeOwned(c, accountId, workspaceId, confirmation) {
     );
   }
   for (const w of rows) {
+    await retire(c, w.native_state);
     const schema = schemaOf(w);
     if (schema)
       await c.query("drop schema if exists " + q(schema) + " cascade");
@@ -200,6 +217,7 @@ export async function createWorkspace(
   source = null,
   id = randomUUID(),
   dialect = "PostgreSQL",
+  nativeCopy,
 ) {
   check(
     ["PostgreSQL", "MySQL", "SQLite"].includes(dialect) &&
@@ -220,7 +238,8 @@ export async function createWorkspace(
     "This account has reached the 50-workspace limit.",
     429,
   );
-  if (!source)
+  const native = dialect !== "PostgreSQL" && nativeCopy !== false;
+  if (!source && !native)
     await c.query("create schema " + q(schemaOf({ mode: "SANDBOX", id })));
   const {
     rows: [w],
@@ -232,6 +251,7 @@ export async function createWorkspace(
     "insert into dl_private.events(workspace,action) values($1,'CREATE')",
     [id],
   );
+  if (native) await startNative(c, w, nativeCopy);
   return w;
 }
 export async function workspace(id, account) {
@@ -302,9 +322,8 @@ export async function preview(w, id, r) {
     }
   }
   try {
-    const result = await transaction(w.source, false, async (c) => {
+    const analyzeSnapshot = async (c, cat) => {
       const snapshot = new Date().toISOString();
-      const cat = await catalog(c, schemaOf(w), w.dialect);
       if (cat.fingerprint !== r.fingerprint) return { state: "STALE" };
       validate(cat, r);
       const baseline = await analyze(c, cat, r, {}, guard);
@@ -321,7 +340,14 @@ export async function preview(w, id, r) {
         baseline,
         alternative,
       };
-    });
+    };
+    const result = w.native_state
+      ? await transaction(null, true, (c) =>
+          nativeAnalysis(c, w, analyzeSnapshot),
+        )
+      : await transaction(w.source, false, async (c) =>
+          analyzeSnapshot(c, await catalog(c, schemaOf(w), w.dialect)),
+        );
     await changeState(
       w,
       id,

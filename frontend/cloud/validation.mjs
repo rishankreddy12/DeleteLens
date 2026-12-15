@@ -60,7 +60,7 @@ export function relation(t) {
 }
 export function column(t, n) {
   let c = t.columns.find((c) => c.name === n);
-  check(c && types.has(c.type), "Unknown or unsupported column.");
+  check(c && (t.native || types.has(c.type)), "Unknown or unsupported column.");
   return c;
 }
 export function table(cat, id) {

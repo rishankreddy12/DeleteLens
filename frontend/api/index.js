@@ -1,3 +1,4 @@
+import { nativeRequest } from "../cloud/native.mjs";
 import { change } from "../cloud/structure.mjs";
 import { worksheet } from "../cloud/worksheet.mjs";
 import { waitUntil } from "@vercel/functions";
@@ -52,7 +53,7 @@ export async function dispatch(method, path, params, b, background, account) {
       ? create(b, account)
       : (
           await db(
-            "select id,name,mode,dialect,source as host,created from dl_private.workspaces where account_id=$1 order by created desc",
+            "select id,name,mode,dialect,native_state is not null as native,source as host,created from dl_private.workspaces where account_id=$1 order by created desc",
             [account.id],
           )
         ).rows;
@@ -147,9 +148,11 @@ export async function dispatch(method, path, params, b, background, account) {
   }
   if (post && action === "scenarios") {
     check(typeof b.name === "string" && b.name.trim() && b.name.length <= 100);
-    await transaction(w.source, false, async (c) =>
-      validate(await catalog(c, schema, w.dialect), b.request),
-    );
+    if (w.native_state) validate(w.native_state.cat, b.request);
+    else
+      await transaction(w.source, false, async (c) =>
+        validate(await catalog(c, schema, w.dialect), b.request),
+      );
     const key = randomUUID();
     await db(
       "insert into dl_private.history(id,workspace,kind,body) values($1,$2,'SCENARIO',$3::jsonb)",
@@ -171,6 +174,10 @@ export async function dispatch(method, path, params, b, background, account) {
     "Not found.",
     404,
   );
+  if (w.native_state)
+    return transaction(null, true, (c) =>
+      nativeRequest(c, w, action, b, params, write),
+    );
   if (write) check(w.mode === "SANDBOX" && schema, "Read-only workspace.", 403);
   return transaction(w.source, write, async (c) => {
     if (action === "worksheet")
@@ -186,7 +193,7 @@ export async function dispatch(method, path, params, b, background, account) {
       if (result.applied)
         await c.query(
           "insert into dl_private.events(workspace,action) values($1,$2)",
-            [id, "schema/" + result.operation],
+          [id, "schema/" + result.operation],
         );
       return result;
     }

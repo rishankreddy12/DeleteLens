@@ -10,13 +10,20 @@ for (const dialect of ["MySQL", "SQLite"]) {
         name: "School",
         mode: "SANDBOX",
         dialect,
+        native: true,
         created: new Date().toISOString(),
       };
       await page.route("**/*", (route) => {
         const r = route.request(),
           path = new URL(r.url()).pathname;
         if (path === "/api/session")
-          return route.fulfill({ json: { authenticated: true, readers: [] } });
+          return route.fulfill({
+            json: {
+              authenticated: true,
+              readers: [],
+              engines: { SQLite: true, MySQL: true },
+            },
+          });
         if (path === "/api/workspaces") {
           if (r.method() === "POST") {
             expect(r.postDataJSON()).toEqual({
@@ -33,6 +40,7 @@ for (const dialect of ["MySQL", "SQLite"]) {
           return route.fulfill({
             json: {
               dialect,
+              native: true,
               tables: {},
               relationships: [],
               fingerprint: "test",
@@ -69,6 +77,11 @@ for (const dialect of ["MySQL", "SQLite"]) {
       );
       await click("Close");
       await click("Write SQL");
+      await click("Engine version");
+      await expect(page.getByLabel("Sandbox SQL")).toHaveValue(
+        dialect === "MySQL" ? "SELECT VERSION();" : "SELECT sqlite_version();",
+      );
+      await page.getByLabel("Sandbox SQL").fill("");
       await page
         .getByRole("dialog")
         .getByRole("button", { name: "Create table" })

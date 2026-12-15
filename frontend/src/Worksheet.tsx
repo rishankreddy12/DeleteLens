@@ -20,6 +20,7 @@ type Reply = {
 };
 type Props = {
   dialect?: Dialect;
+  native?: boolean;
   initial: string;
   preview: (r: QueryReport, sql: string) => void;
   grid: boolean;
@@ -31,6 +32,7 @@ type Props = {
 
 export default function Worksheet({
   dialect = "PostgreSQL",
+  native,
   initial,
   preview,
   grid,
@@ -202,18 +204,37 @@ export default function Worksheet({
               <p>
                 <strong>
                   {dialect}
-                  {dialect !== "PostgreSQL" ? " compatibility" : ""}
+                  {dialect !== "PostgreSQL"
+                    ? native
+                      ? " · Native"
+                      : " compatibility"
+                    : ""}
                 </strong>{" "}
                 · CREATE and INSERT save changes. Preview{" "}
                 {dialect === "SQLite"
                   ? "UPDATE or DELETE"
                   : "UPDATE, DELETE or TRUNCATE"}{" "}
                 without changing data.
-                {dialect !== "PostgreSQL" &&
+                {!native &&
+                  dialect !== "PostgreSQL" &&
                   " Supported SQL runs on PostgreSQL."}
               </p>
               <div className="line">
                 <small>Append template</small>
+                {native && (
+                  <button
+                    disabled={!!sql.trim()}
+                    onClick={() =>
+                      template(
+                        dialect === "MySQL"
+                          ? "SELECT VERSION();"
+                          : "SELECT sqlite_version();",
+                      )
+                    }
+                  >
+                    Engine version
+                  </button>
+                )}
                 <button
                   onClick={() =>
                     template(

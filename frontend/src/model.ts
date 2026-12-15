@@ -16,7 +16,8 @@ export function displayDate(value: string, withTime = false) {
 }
 // Database dates use their stored calendar day, independent of browser time zone.
 export function displayCell(value: string | null, type: string) {
-  if (!value || !/^(date|timestamp|timestamptz)\b/i.test(type)) return value;
+  if (!value || !/^(date|datetime|timestamp|timestamptz)\b/i.test(type))
+    return value;
   return value.replace(/^(\d{4})-(\d{2})-(\d{2})(?=$|[T ])/, "$3/$2/$1");
 }
 import dialects from "../cloud/dialects.json";
@@ -45,6 +46,7 @@ export function typeLabel(type: string, dialect?: Dialect) {
 }
 export type Workspace = {
   dialect?: Dialect;
+  native?: boolean;
   id: string;
   name: string;
   mode: string;
@@ -115,6 +117,7 @@ export type FK = {
 };
 export type Catalog = {
   dialect?: Dialect;
+  native?: boolean;
   tables: Record<string, Table>;
   relationships: FK[];
   fingerprint: string;

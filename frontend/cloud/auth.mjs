@@ -10,6 +10,7 @@ import {
 import { promisify } from "node:util";
 import nodemailer from "nodemailer";
 import { waitUntil } from "@vercel/functions";
+import { engines } from "./native-driver.mjs";
 import { db, initialize, readers, transaction, removeOwned } from "./store.mjs";
 import { check } from "./schema.mjs";
 
@@ -274,7 +275,7 @@ export async function authenticate(req, res, path) {
       });
       if (reset) return { reset: true };
       cookie(res, next);
-      return { authenticated: true, email, readers: [] };
+      return { authenticated: true, engines: engines(), email, readers: [] };
     }
     await throttle("login:" + email, 10);
     const {
@@ -309,6 +310,7 @@ export async function authenticate(req, res, path) {
     cookie(res, next);
     return {
       authenticated: true,
+      engines: engines(),
       email,
       readers: record.owner ? readers() : [],
     };
@@ -341,6 +343,7 @@ export async function authenticate(req, res, path) {
     if (account)
       return {
         authenticated: true,
+        engines: engines(),
         email: account.email,
         readers: account.owner ? readers() : [],
       };

@@ -87,9 +87,10 @@ export async function analyze(c, cat, r, overrides, guard) {
   async function match(t, fields, tuples) {
     await guard();
     if (c.matchRows)
-      return c
-        .matchRows(t, fields, tuples)
-        .map(([index, values]) => [index, identify(t, values)]);
+      return (await c.matchRows(t, fields, tuples)).map(([index, values]) => [
+        index,
+        identify(t, values),
+      ]);
     const args = [],
       names = Array.from(needed.get(t.id));
     const groups = tuples.map(

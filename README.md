@@ -6,15 +6,15 @@ DeleteLens visualizes relational database dependencies and previews how deleting
 
 ## Database types on the website
 
-Sign in and choose **New workspace → Database type**. Each workspace keeps its selection, including when someone imports a shared structure. Existing workspaces default to PostgreSQL.
+Sign in and choose **New workspace → Database type**. The website creates each new workspace on the selected engine. If an engine is unavailable, creation is blocked. Existing compatibility workspaces keep their original PostgreSQL data and are marked **Compatibility**.
 
-| Mode | What changes |
-| --- | --- |
-| PostgreSQL | Default SQL templates, PostgreSQL types and support for `TRUNCATE ... CASCADE` previews |
-| MySQL compatibility | Backtick identifiers, `AUTO_INCREMENT`, `DATETIME`, `VARCHAR(n)` and MySQL foreign key restrictions |
-| SQLite compatibility | `INTEGER PRIMARY KEY` automatic IDs, `REAL` and a **Delete all** preview using `DELETE FROM` |
+| Engine | Storage | Verification in the SQL editor |
+| --- | --- | --- |
+| PostgreSQL | Isolated PostgreSQL schema | Default workspace type |
+| MySQL | Dedicated MySQL server with versioned InnoDB tables | **Engine version** runs `SELECT VERSION();` |
+| SQLite | Native SQLite database file in private object storage | **Engine version** runs `SELECT sqlite_version();` |
 
-The compatibility modes translate a restricted SQL subset to PostgreSQL. PostgreSQL handles storage, constraints and simulation. Native type coercion, collation, automatic ID allocation and other engine-specific behavior can differ. Use these previews to explore dependencies and verify production changes on the target database engine. External read-only connections and the Windows edition still use PostgreSQL.
+DeleteLens accepts a restricted SQL subset. MySQL and SQLite execute supported operations directly, including previews on disposable copies. Account ownership, schema metadata, shared structure snapshots and simulation history remain in PostgreSQL. See [deployment settings](docs/CLOUD.md) for required credentials and limits. The Windows edition and external read-only connections still use PostgreSQL.
 
 ## Features
 
