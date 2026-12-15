@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { engines } from "../cloud/native-driver.mjs";
+import { rootCertificates } from "node:tls";
+import { engines, mysqlCA } from "../cloud/native-driver.mjs";
 
 test("only advertise MySQL when the production URI is usable", () => {
   const original = process.env.DL_MYSQL_URL;
@@ -21,4 +22,20 @@ test("only advertise MySQL when the production URI is usable", () => {
     if (original === undefined) delete process.env.DL_MYSQL_URL;
     else process.env.DL_MYSQL_URL = original;
   }
+});
+
+test("normalize CA input without changing the trust anchor", () => {
+  const pem = rootCertificates[0],
+    expected = mysqlCA(pem);
+  for (const value of [
+    pem.replaceAll("\n", "\\n"),
+    pem.replaceAll("\n", " "),
+    Buffer.from(pem).toString("base64"),
+    pem.replace(/-----[^-]+-----|\s/g, ""),
+  ]) {
+    assert.equal(mysqlCA(value), expected);
+  }
+  assert.equal(mysqlCA(pem + "\n" + pem), expected + "\n" + expected);
+  assert.throws(() => mysqlCA("invalid"), /Invalid MySQL CA/);
+  assert.equal(mysqlCA(""), undefined);
 });

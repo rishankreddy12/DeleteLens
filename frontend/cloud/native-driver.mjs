@@ -1,10 +1,40 @@
 import { DatabaseSync } from "node:sqlite";
+import { X509Certificate } from "node:crypto";
 import { mkdtemp, readFile, writeFile, rm, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { get, put, del } from "@vercel/blob";
 import mysql from "mysql2/promise";
 import { check } from "./validation.mjs";
+
+export function mysqlCA(raw) {
+  if (!raw?.trim()) return undefined;
+  try {
+    let value = raw
+      .trim()
+      .replace(/^["']|["']$/g, "")
+      .replace(/\\r\\n|\\n/g, "\n");
+    if (!value.includes("-----BEGIN CERTIFICATE-----")) {
+      const bytes = Buffer.from(value.replace(/\s/g, ""), "base64");
+      value = bytes.toString().includes("-----BEGIN CERTIFICATE-----")
+        ? bytes.toString()
+        : new X509Certificate(bytes).toString();
+    }
+    const block =
+      /-----BEGIN CERTIFICATE-----([\s\S]*?)-----END CERTIFICATE-----/g;
+    const certificates = Array.from(value.matchAll(block), ([, body]) => {
+      const cert = new X509Certificate(
+        Buffer.from(body.replace(/\s/g, ""), "base64"),
+      );
+      if (!cert.ca) throw Error();
+      return cert.toString();
+    });
+    if (!certificates.length || value.replace(block, "").trim()) throw Error();
+    return certificates.join("\n");
+  } catch {
+    check(false, "Invalid MySQL CA certificate configuration.", 503);
+  }
+}
 
 const testDir = () =>
   process.env.NODE_ENV === "test" &&
@@ -72,7 +102,7 @@ async function connect() {
       : {
           rejectUnauthorized: true,
           verifyIdentity: true,
-          ca: process.env.DL_MYSQL_CA_PEM?.trim().replaceAll("\\n", "\n") || undefined,
+          ca: mysqlCA(process.env.DL_MYSQL_CA_PEM),
         },
     multipleStatements: false,
     supportBigNumbers: true,
