@@ -141,21 +141,57 @@ class Secrets {
   }
 
   static URI uri(String raw, String scheme) {
+    // Neon offers both a URI and a shell example. Treat both as data only.
+    if (raw == null || raw.isBlank()) throw new IllegalStateException(
+      "Missing database URL"
+    );
+    String value = raw.strip().replaceFirst("^\\uFEFF", "").strip();
+    String variable = scheme.equals("mysql") ? "DL_MYSQL_URL" : "DATABASE_URL";
+    value = value.replaceFirst("^(?:export\\s+)?" + variable + "\\s*=\\s*", "");
+    if (!scheme.equals("mysql")) value = value.replaceFirst(
+      "^psql\\s+(?:-d\\s+)?",
+      ""
+    );
+    if (
+      value.length() >= 2 &&
+      ((value.startsWith("'") && value.endsWith("'")) ||
+        (value.startsWith("\"") && value.endsWith("\"")))
+    ) {
+      value = value.substring(1, value.length() - 1).strip();
+    }
+    value = value.replaceFirst("^jdbc:", "");
+    URI uri;
     try {
-      URI uri = new URI(raw);
-      if (
-        !uri.getScheme().matches(scheme) ||
-        uri.getHost() == null ||
-        uri.getRawUserInfo().split(":", 2).length != 2 ||
-        !uri.getPath().matches("/[A-Za-z0-9_-]+") ||
-        uri.getPort() == 0 ||
-        uri.getFragment() != null
-      ) throw new Exception();
-      return uri;
-    } catch (Exception e) {
+      uri = new URI(value);
+    } catch (URISyntaxException e) {
       throw new IllegalStateException(
-        "Invalid or missing database configuration"
+        "Invalid " +
+          variable +
+          " syntax. Use a URL with percent-encoded credentials."
       );
     }
+    if (
+      uri.getScheme() == null ||
+      !uri.getScheme().toLowerCase(Locale.ROOT).matches(scheme)
+    ) throw new IllegalStateException("Invalid " + variable + " protocol");
+    if (
+      uri.getHost() == null ||
+      uri.getPort() == 0 ||
+      uri.getPort() > 65535 ||
+      uri.getFragment() != null
+    ) throw new IllegalStateException(
+      "Invalid " + variable + " host, port or unescaped delimiter"
+    );
+    if (
+      uri.getRawUserInfo() == null || !uri.getRawUserInfo().matches("[^:]+:.+")
+    ) throw new IllegalStateException(
+      "Missing username or password in " + variable
+    );
+    if (
+      !uri.getPath().matches("/[A-Za-z0-9_-]+")
+    ) throw new IllegalStateException(
+      "Missing or unsupported database name in " + variable
+    );
+    return uri;
   }
 }
