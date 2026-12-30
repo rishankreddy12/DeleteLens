@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: deletelens-spring
+    runtime: docker
+    region: singapore
+    plan: free
+    branch: codex/render-spring
+    autoDeployTrigger: "off"
+    dockerContext: .
+    dockerfilePath: ./cloud-backend/Render.Dockerfile
+    healthCheckPath: /healthz
+    envVars:
+      - key: DL_GATEWAY_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: DL_MYSQL_URL
+        sync: false
+      - key: DL_MYSQL_CA_PEM
+        sync: false
+      - key: BLOB_READ_WRITE_TOKEN
+        sync: false

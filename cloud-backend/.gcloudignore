@@ -1,0 +1,6 @@
+**
+!Dockerfile
+!.dockerignore
+!target/
+target/*
+!target/deletelens-cloud.jar

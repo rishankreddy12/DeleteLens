@@ -149,7 +149,7 @@ async function issueCode(email, purpose) {
 }
 const invalidCode =
   "This code is invalid or expired. Request a new code if needed.";
-async function verifyCode(email, purpose, code) {
+async function verifiedChallenge(email, purpose, code) {
   check(typeof code === "string" && /^\d{6}$/.test(code), invalidCode);
   const recipient = digest(email);
   // Failed attempts must persist even if the later account transaction rolls back.
@@ -168,6 +168,43 @@ async function verifyCode(email, purpose, code) {
       ),
     invalidCode,
   );
+  return row;
+}
+
+// Render Free blocks outbound SMTP. Keep the existing Gmail credentials and
+// proof key in Vercel. Spring consumes this exact nonce in its account transaction.
+export async function otpRelay(req, res, background) {
+  const key = process.env.DL_GATEWAY_KEY;
+  const presented = req.headers["x-dl-gateway"];
+  check(
+    req.method === "POST" &&
+      !req.headers.origin &&
+      key?.length >= 32 &&
+      typeof presented === "string" &&
+      timingSafeEqual(Buffer.from(digest(presented)), Buffer.from(digest(key))),
+    "Not found.",
+    404,
+  );
+  const email = emailAddress(req.body?.email);
+  const { purpose, operation, code } = req.body;
+  check(["reset", "signup"].includes(purpose));
+  if (operation === "issue") {
+    gmailCredentials();
+    background(
+      issueCode(email, purpose).catch(() =>
+        console.error("Verification delivery failed"),
+      ),
+    );
+    return res.status(200).json({ accepted: true });
+  }
+  check(operation === "verify");
+  const { nonce, account } = await verifiedChallenge(email, purpose, code);
+  return res.status(200).json({ nonce, account });
+}
+
+async function verifyCode(email, purpose, code) {
+  const recipient = digest(email);
+  const row = await verifiedChallenge(email, purpose, code);
   return async (c) => {
     const used = await c.query(
       "delete from dl_private.email_codes where recipient=$1 and purpose=$2 and nonce=$3 and expires>now()",

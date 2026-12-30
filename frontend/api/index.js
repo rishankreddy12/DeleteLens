@@ -18,8 +18,9 @@ import {
   preview,
 } from "../cloud/store.mjs";
 import { validate } from "../cloud/analyze.mjs";
-import { authenticate } from "../cloud/auth.mjs";
+import { authenticate, otpRelay } from "../cloud/auth.mjs";
 import { share, importStructure } from "../cloud/sharing.mjs";
+import { forwardToSpring } from "../cloud/spring.mjs";
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const errors = {
   "2BP01":
@@ -238,6 +239,12 @@ export default async function handler(req, res) {
     );
     const base = "https://" + req.headers.host;
     const url = new URL(req.url, base);
+    if (
+      url.pathname === "/api/internal/otp" ||
+      (["/api", "/api/index"].includes(url.pathname) &&
+        url.searchParams.get("route") === "internal/otp")
+    )
+      return await otpRelay(req, res, waitUntil);
     check(
       !req.headers.origin || req.headers.origin === base,
       "Origin rejected.",
@@ -262,6 +269,9 @@ export default async function handler(req, res) {
         ? url.searchParams.get("route")
         : url.pathname.replace(/^\/api\//, "");
     check(path && !path.includes(".."), "Not found.", 404);
+    // Explicit cutover only. Never replay a failed write on the old backend.
+    if (process.env.DL_API_BACKEND === "spring")
+      return await forwardToSpring(req, res, path, url);
     const auth = await authenticate(req, res, path);
     const out = auth.account
       ? await dispatch(

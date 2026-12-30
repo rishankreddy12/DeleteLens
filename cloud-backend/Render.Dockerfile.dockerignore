@@ -1,0 +1,13 @@
+**
+!frontend/
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/cloud/
+!frontend/cloud/**
+!cloud-backend/
+!cloud-backend/pom.xml
+!cloud-backend/src/
+!cloud-backend/src/**
+!cloud-backend/build-engine.mjs
+!cloud-backend/engine/
+!cloud-backend/engine/**
