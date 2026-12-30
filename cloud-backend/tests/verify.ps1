@@ -1,4 +1,4 @@
-param([switch]$Render)
+param([switch]$Render,[switch]$Relay)
 $ErrorActionPreference='Stop'
 Set-Location (Split-Path (Split-Path $PSScriptRoot))
 $run=[guid]::NewGuid().ToString('N')
@@ -6,6 +6,11 @@ $pg="dl-pg-$run"
 $mysql="dl-mysql-$run"
 $api="dl-spring-$run"
 $env:DL_INTEGRATION_TEST='true'
+$env:DL_OTP_DELIVERY='local'
+if($Relay){
+ if($Render){throw 'Test the relay separately from the isolated container'}
+ $env:DL_OTP_DELIVERY='vercel'
+}
 $env:NODE_ENV='test'
 $env:DL_ORIGIN='http://127.0.0.1:18189'
 $env:DL_GATEWAY_KEY=[guid]::NewGuid().ToString('N')
@@ -52,7 +57,11 @@ try{
  $env:MYSQL_PWD=$run
  docker exec -e MYSQL_PWD $mysql mysql --ssl-mode=REQUIRED -h 127.0.0.1 -u lens playground -e "SELECT 1"
  if($LASTEXITCODE){throw 'MySQL fixture TLS login failed'}
- node --import ./cloud-backend/tests/route.mjs --test --test-concurrency=1 frontend/cloud-tests/preview.test.mjs frontend/cloud-tests/native.test.mjs cloud-backend/tests/*.test.mjs
+ if($Relay){
+   node --test cloud-backend/tests/relay.test.mjs
+ }else{
+   node --import ./cloud-backend/tests/route.mjs --test --test-concurrency=1 frontend/cloud-tests/preview.test.mjs frontend/cloud-tests/native.test.mjs cloud-backend/tests/*.test.mjs
+ }
  if($LASTEXITCODE){throw 'Compatibility checks failed'}
 }finally{
  if($Render){

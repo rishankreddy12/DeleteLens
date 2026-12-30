@@ -25,7 +25,36 @@ docker build -t deletelens-cloud:local cloud-backend
 
 The [integration runner](tests/verify.ps1) starts disposable databases and a real Spring server, then sends the existing preview and native suites through HTTP. The additional tests cover session compatibility, reset and code replay, gateway forwarding, sharing, account isolation and cross-version data access. Test credentials are random and local. These tests use a local SQLite directory and seeded OTP proofs. They do not send real mail or contact the private Blob store. The [bootstrap SQL](src/main/resources/bootstrap.sql) is for a new empty test database only. The JAR performs no automatic production DDL migration.
 
-## Release sequence
+## Render Free deployment
+
+The [Render image](Render.Dockerfile) builds the rules and JAR directly from the repository root. It runs as a non-root user and caps the Java heap at 270 MiB. Password hashing uses one slot at a time to preserve the existing scrypt parameters within the free memory limit. The browser keeps the same origin, routes, cookies and React components.
+
+Use the existing [Render service](https://dashboard.render.com/web/srv-dcqjlehksfps739d61og) in Singapore. Automatic deployment is off. The [blueprint](../render.yaml) describes the service for reference. Applying it separately could create a duplicate. The original Windows and Cloud Run configurations are independent.
+
+| Setting | Where it belongs | Purpose |
+| --- | --- | --- |
+| DATABASE_URL | Render | Use the pooled Neon URL for the existing production database with its original user, password and database name. |
+| DL_MYSQL_URL and DL_MYSQL_CA_PEM | Render | Reuse the existing MySQL URL and provider CA. Hostname verification remains enabled. |
+| BLOB_READ_WRITE_TOKEN | Render | Use the same private store containing the SQLite revisions. |
+| DL_GATEWAY_KEY | Render and Vercel Production | Generate a shared random key of at least 32 bytes. Keep it out of browser bundles and logs. |
+| DL_OTP_DELIVERY | Render | The image defaults to vercel. Render Free blocks SMTP. Spring uses the private HTTPS relay to request or verify an email code. Spring consumes the verified nonce inside the database transaction. |
+| GMAIL_USER, GMAIL_APP_PASSWORD and DL_OTP_SECRET | Vercel Production | Retain the existing mail account and proof secret. |
+| DL_SPRING_ORIGIN | Vercel Production | Use the exact HTTPS onrender.com service origin without a trailing slash. |
+| DL_API_BACKEND | Vercel Production | Leave unset until verification. Setting it to spring and deploying activates the new API. |
+
+Run these checks from the repository root after packaging the JAR.
+
+```powershell
+docker build -f cloud-backend/Render.Dockerfile -t deletelens-spring:render .
+powershell.exe -NoProfile -File cloud-backend/tests/verify.ps1 -Render
+powershell.exe -NoProfile -File cloud-backend/tests/verify.ps1 -Relay
+```
+
+The first suite runs the Linux image with a 512 MiB cap. The second exercises email issuance, verification and replay rejection through the original Vercel handler on loopback with a mock mailbox. Neither suite needs production credentials.
+
+The public /healthz path checks process liveness. An awaiting_configuration response means the API refuses database requests. The protected /readyz path checks the metadata tables. Engine flags indicate configuration only. Verify a real connection to each provider, an existing workspace, a non-mutating preview, and real email delivery before switching traffic. Confirm recoverable backups first. Preserve the last working deployment for rollback. Render Free may sleep after 15 minutes of inactivity and a cold start can exceed the browser timeout. Never automatically replay a timed-out write.
+
+## Alternative Cloud Run release sequence
 
 1. Use a dedicated [Google Cloud project](https://console.cloud.google.com/projectcreate) with [billing](https://console.cloud.google.com/billing/projects) and [Google Cloud CLI](https://docs.cloud.google.com/sdk/docs/install-sdk) authentication. Enable Cloud Run, Cloud Build, Artifact Registry and Secret Manager. Use a dedicated runtime service account with access only to the required secret versions. The deployment identity also needs permission to deploy from source and attach the runtime account.
 2. Prepare a verified backup or recovery point for PostgreSQL, MySQL and the specific private SQLite revisions referenced by native_state. Keep a consistent inventory across all three stores. Do not restore only the metadata pointer if its backing revision is gone. Do not expose credentials, OTPs or user records in logs.
