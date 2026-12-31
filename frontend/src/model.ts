@@ -191,7 +191,8 @@ async function request(path: string, options: RequestInit = {}) {
   try {
     response = await fetch(path, {
       ...options,
-      signal: AbortSignal.timeout(writing ? 95000 : 30000),
+      // A sleeping cloud instance can take longer than a normal API call.
+      signal: AbortSignal.timeout(cloud ? 205000 : writing ? 95000 : 30000),
     });
     text = await response.text();
   } catch (e) {

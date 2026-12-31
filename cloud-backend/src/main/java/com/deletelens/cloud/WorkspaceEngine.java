@@ -13,18 +13,22 @@ public class WorkspaceEngine {
 
   final Db db;
   final NativeStorage storage;
-  final Engine engine;
-  final Source bundle;
+  private Engine engine;
+  private Source bundle;
   final java.util.concurrent.Semaphore capacity =
     new java.util.concurrent.Semaphore(2, true);
   final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(getClass());
 
-  WorkspaceEngine(Db db, NativeStorage storage) throws Exception {
+  WorkspaceEngine(Db db, NativeStorage storage) {
     this.db = db;
     this.storage = storage;
-    engine = Engine.newBuilder("js")
-      .option("engine.WarnInterpreterOnly", "false")
-      .build();
+  }
+
+  // Session, history and workspace-list requests do not need GraalJS.
+  // Publish the shared runtime only after both parts are ready. Each call
+  // still gets its own isolated context and evaluates the bundle just once.
+  private synchronized Engine runtime() throws Exception {
+    if (engine != null) return engine;
     bundle = Source.newBuilder(
       "js",
       """
@@ -35,14 +39,15 @@ public class WorkspaceEngine {
       """ + Db.resource("engine.js"),
       "engine.js"
     ).build();
-    try (var ctx = context()) {
-      ctx.eval(bundle);
-    }
+    engine = Engine.newBuilder("js")
+      .option("engine.WarnInterpreterOnly", "false")
+      .build();
+    return engine;
   }
 
-  private Context context() {
+  private Context context() throws Exception {
     return Context.newBuilder("js")
-      .engine(engine)
+      .engine(runtime())
       .allowHostAccess(HostAccess.EXPLICIT)
       .allowHostClassLookup(name -> false)
       .allowIO(IOAccess.NONE)
@@ -51,8 +56,8 @@ public class WorkspaceEngine {
   }
 
   @PreDestroy
-  void close() {
-    engine.close();
+  synchronized void close() {
+    if (engine != null) engine.close();
   }
 
   JsonNode run(String operation, Object input) throws Exception {

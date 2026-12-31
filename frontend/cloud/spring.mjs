@@ -1,3 +1,63 @@
+import { waitUntil } from "@vercel/functions";
+import { throttle } from "./auth.mjs";
+
+// Only the public liveness probe is retried. Render can return an HTML
+// interstitial (even with status 200) before routing to the JVM.
+export function createWakeGate({
+  now = Date.now,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  probe = (url, options) => fetch(url, options),
+} = {}) {
+  let readyUntil = 0;
+  let pending;
+
+  async function wake(origin) {
+    const deadline = now() + 100_000;
+    let delay = 500;
+    while (now() < deadline) {
+      let response;
+      try {
+        response = await probe(new URL("/healthz", origin), {
+          redirect: "manual",
+          cache: "no-store",
+          signal: AbortSignal.timeout(Math.min(12_000, deadline - now())),
+        });
+        if (response.ok && isJson(response)) {
+          const result = await response.json();
+          if (result.status !== "up") return false;
+          readyUntil = now() + 60_000;
+          return true;
+        }
+        await response.body?.cancel();
+        if (response.status >= 400 && response.status < 500) return false;
+      } catch {
+        // Network or parsing error while the free instance starts.
+      }
+      await sleep(Math.min(delay, Math.max(0, deadline - now())));
+      delay = Math.min(delay * 2, 3000);
+    }
+    return false;
+  }
+
+  return {
+    ready(origin) {
+      if (now() < readyUntil) return Promise.resolve(true);
+      // A single Vercel instance shares only readiness, never user responses.
+      pending ??= wake(origin).finally(() => {
+        pending = undefined;
+      });
+      return pending;
+    },
+    invalidate() {
+      readyUntil = 0;
+    },
+  };
+}
+
+const render = createWakeGate();
+const isJson = (res) =>
+  res.headers.get("content-type")?.startsWith("application/json");
+
 // The browser stays on the original Vercel domain. Forward only the application
 // cookie and explicit headers. The upstream URL and key are server configuration.
 export async function forwardToSpring(req, res, path, url) {
@@ -28,6 +88,14 @@ export async function forwardToSpring(req, res, path, url) {
   };
   if (cookie) headers.Cookie = cookie;
   if (req.headers.origin) headers.Origin = req.headers.origin;
+  const onRender = origin.endsWith(".onrender.com");
+  if (onRender && !cookie && path === "session" && req.method === "GET") {
+    // Without an application cookie there is no account to resolve. Retain
+    // the same shared read limit and overlap JVM startup with guest browsing.
+    await throttle("api:read:" + headers["X-DL-IP"], 480, 60);
+    waitUntil(render.ready(origin));
+    return res.status(200).json({ authenticated: false, canSignUp: true });
+  }
   if (req.method === "POST") {
     headers["Content-Type"] = "application/json";
     headers["X-DeleteLens"] = "workspace";
@@ -35,15 +103,31 @@ export async function forwardToSpring(req, res, path, url) {
   const destination = new URL("/api/" + path, origin);
   destination.search = url.search;
   destination.searchParams.delete("route");
-  const upstream = await fetch(destination, {
-    method: req.method,
-    headers,
-    redirect: "error",
-    body: req.method === "POST" ? JSON.stringify(req.body ?? {}) : undefined,
-    signal: AbortSignal.timeout(85000),
-  });
-  if (!upstream.headers.get("content-type")?.startsWith("application/json"))
-    throw Error("Spring response unavailable");
+  if (onRender && !(await render.ready(origin))) {
+    res.setHeader("Retry-After", "5");
+    return res
+      .status(504)
+      .json({ message: "The service is still starting. Try again shortly." });
+  }
+  let upstream;
+  try {
+    upstream = await fetch(destination, {
+      method: req.method,
+      headers,
+      redirect: "error",
+      body: req.method === "POST" ? JSON.stringify(req.body ?? {}) : undefined,
+      signal: AbortSignal.timeout(85000),
+    });
+    if (!isJson(upstream)) {
+      await upstream.body?.cancel();
+      throw Error("Spring response unavailable");
+    }
+  } catch (error) {
+    // A write may already have committed. Recheck readiness on the next
+    // request instead of repeating the operation or falling back to Node.
+    render.invalidate();
+    throw error;
+  }
   const payload = await upstream.text();
   for (const header of ["set-cookie", "retry-after"]) {
     const value = upstream.headers.get(header);

@@ -54,6 +54,14 @@ The first suite runs the Linux image with a 512 MiB cap. The second exercises em
 
 The public /healthz path checks process liveness. An awaiting_configuration response means the API refuses database requests. The protected /readyz path checks the metadata tables. Engine flags indicate configuration only. Verify a real connection to each provider, an existing workspace, a non-mutating preview, and real email delivery before switching traffic. Confirm recoverable backups first. Preserve the last working deployment for rollback. Render Free may sleep after 15 minutes of inactivity and a cold start can exceed the browser timeout. Never automatically replay a timed-out write.
 
+### Render Free wake-up
+
+The Vercel gateway starts a health check on demand. A cookie-free session request still uses the shared PostgreSQL read limit, then returns the guest session while the check runs in the background. A signed-in session or any other request waits for Spring. Each Vercel instance shares one pending check and remembers successful readiness for 60 seconds. There is no scheduled ping.
+
+Only the public GET /healthz is retried. An HTML response is never accepted as a healthy instance. After 100 seconds of startup attempts the gateway returns 504 without forwarding the request. Once sent, an application request has an 85-second timeout and is never replayed. Keep the function limit (200 seconds) and cloud client timeout (205 seconds) above the combined budget. No account payloads or query results are shared between requests.
+
+The Render image builds a Java class archive without production credentials. GraalJS initializes on the first operation that uses workspace rules. Verify changes with `node --test cloud-backend/tests/gateway.test.mjs` and the isolated container tests above. To measure a real cold start, leave the service idle for at least 15 minutes and request /api/workspaces without a cookie through Vercel. Expect a JSON 401 after startup. A cookie-free /api/session alone tests the guest path only.
+
 ## Alternative Cloud Run release sequence
 
 1. Use a dedicated [Google Cloud project](https://console.cloud.google.com/projectcreate) with [billing](https://console.cloud.google.com/billing/projects) and [Google Cloud CLI](https://docs.cloud.google.com/sdk/docs/install-sdk) authentication. Enable Cloud Run, Cloud Build, Artifact Registry and Secret Manager. Use a dedicated runtime service account with access only to the required secret versions. The deployment identity also needs permission to deploy from source and attach the runtime account.

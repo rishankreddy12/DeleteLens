@@ -43,7 +43,7 @@ function cookie(res, token) {
       (token ? lifetime : 0),
   );
 }
-async function throttle(key, max, seconds = 900) {
+export async function throttle(key, max, seconds = 900) {
   const {
     rows: [row],
   } = await db(

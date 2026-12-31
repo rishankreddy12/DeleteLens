@@ -6,7 +6,7 @@
   "regions": ["sin1"],
   "functions": {
     "api/index.js": {
-      "maxDuration": 90
+      "maxDuration": 200
     }
   },
   "rewrites": [
