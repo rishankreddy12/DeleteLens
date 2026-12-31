@@ -19,7 +19,8 @@ export function createWakeGate({
       try {
         // Use an ordinary application URL, not Render's health check path.
         // Allow the router to hold the first connection through spin-up.
-        response = await probe(new URL("/startup", origin), {
+        response = await probe(new URL("/", origin), {
+          headers: { Accept: "application/json" },
           redirect: "manual",
           cache: "no-store",
           signal: AbortSignal.timeout(Math.min(70_000, deadline - now())),
@@ -36,7 +37,7 @@ export function createWakeGate({
         // Network or parsing error while the free instance starts.
       }
       await sleep(Math.min(delay, Math.max(0, deadline - now())));
-      delay = Math.min(delay * 2, 3000);
+      delay = Math.min(delay * 2, 8000);
     }
     return false;
   }
@@ -57,8 +58,27 @@ export function createWakeGate({
 }
 
 const render = createWakeGate();
+// A unique pre-dispatch result, distinct from any upstream response/error.
+export const USE_STANDBY = Symbol("use-standby");
 const isJson = (res) =>
   res.headers.get("content-type")?.startsWith("application/json");
+
+async function chooseBackend(origin) {
+  const ready = render.ready(origin);
+  let timer;
+  try {
+    const decision = await Promise.race([
+      ready,
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(USE_STANDBY), 1200);
+      }),
+    ]);
+    if (decision === USE_STANDBY) waitUntil(ready);
+    return decision;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 // The browser stays on the original Vercel domain. Forward only the application
 // cookie and explicit headers. The upstream URL and key are server configuration.
@@ -96,6 +116,7 @@ export async function forwardToSpring(req, res, path, url) {
     // the same shared read limit and overlap JVM startup with guest browsing.
     await throttle("api:read:" + headers["X-DL-IP"], 480, 60);
     waitUntil(render.ready(origin));
+    res.setHeader("Server-Timing", "guest");
     return res.status(200).json({ authenticated: false, canSignUp: true });
   }
   if (req.method === "POST") {
@@ -105,12 +126,18 @@ export async function forwardToSpring(req, res, path, url) {
   const destination = new URL("/api/" + path, origin);
   destination.search = url.search;
   destination.searchParams.delete("route");
-  if (onRender && !(await render.ready(origin))) {
+  const decision = onRender ? await chooseBackend(origin) : true;
+  if (decision === USE_STANDBY) {
+    res.setHeader("Server-Timing", "standby");
+    return USE_STANDBY;
+  }
+  if (!decision) {
     res.setHeader("Retry-After", "5");
     return res
       .status(504)
       .json({ message: "The service is still starting. Try again shortly." });
   }
+  res.setHeader("Server-Timing", "spring");
   let upstream;
   try {
     upstream = await fetch(destination, {

@@ -20,7 +20,7 @@ import {
 import { validate } from "../cloud/analyze.mjs";
 import { authenticate, otpRelay } from "../cloud/auth.mjs";
 import { share, importStructure } from "../cloud/sharing.mjs";
-import { forwardToSpring } from "../cloud/spring.mjs";
+import { forwardToSpring, USE_STANDBY } from "../cloud/spring.mjs";
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const errors = {
   "2BP01":
@@ -269,9 +269,12 @@ export default async function handler(req, res) {
         ? url.searchParams.get("route")
         : url.pathname.replace(/^\/api\//, "");
     check(path && !path.includes(".."), "Not found.", 404);
-    // Explicit cutover only. Never replay a failed write on the old backend.
-    if (process.env.DL_API_BACKEND === "spring")
-      return await forwardToSpring(req, res, path, url);
+    // Only a slow readiness check can select standby. Once a request goes
+    // to Spring, every result (including an exception) is final.
+    if (process.env.DL_API_BACKEND === "spring") {
+      const result = await forwardToSpring(req, res, path, url);
+      if (result !== USE_STANDBY) return result;
+    }
     const auth = await authenticate(req, res, path);
     const out = auth.account
       ? await dispatch(

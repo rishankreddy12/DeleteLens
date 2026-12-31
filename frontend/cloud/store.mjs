@@ -109,6 +109,13 @@ export async function transaction(reader, write, fn) {
 }
 let initialized;
 export function initialize() {
+  // Spring production already has its schema. Never run bootstrap DDL or
+  // take migration locks while serving a request during a Render cold start.
+  if (
+    process.env.DL_API_BACKEND === "spring" &&
+    process.env.VERCEL_ENV === "production"
+  )
+    return Promise.resolve();
   if (!initialized)
     initialized = transaction(null, true, async (c) => {
       await c.query(`
