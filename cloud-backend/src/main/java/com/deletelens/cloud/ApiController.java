@@ -39,7 +39,9 @@ class ApiController {
     );
   }
 
-  @GetMapping("/healthz")
+  // Keep Render's configured health path separate from the on-demand
+  // application request. Health checks alone may not wake a free instance.
+  @GetMapping({ "/healthz", "/startup" })
   Object health() {
     return Map.of(
       "status",

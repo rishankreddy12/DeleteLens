@@ -17,10 +17,12 @@ export function createWakeGate({
     while (now() < deadline) {
       let response;
       try {
-        response = await probe(new URL("/healthz", origin), {
+        // Use an ordinary application URL, not Render's health check path.
+        // Allow the router to hold the first connection through spin-up.
+        response = await probe(new URL("/startup", origin), {
           redirect: "manual",
           cache: "no-store",
-          signal: AbortSignal.timeout(Math.min(12_000, deadline - now())),
+          signal: AbortSignal.timeout(Math.min(70_000, deadline - now())),
         });
         if (response.ok && isJson(response)) {
           const result = await response.json();

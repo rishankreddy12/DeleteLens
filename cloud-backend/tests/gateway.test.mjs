@@ -18,7 +18,7 @@ test("one health poll for concurrent requests, HTML and network errors recover, 
       elapsed += ms;
     },
     probe: async (url, options) => {
-      if (url.href !== origin + "/healthz" || options.headers || options.body)
+      if (url.href !== origin + "/startup" || options.headers || options.body)
         return Response.json({ status: "unsafe" });
       attempts++;
       if (attempts === 1) throw Error("network reset");
@@ -81,15 +81,15 @@ test("Render health failure never forwards a write, and an ambiguous write is ne
   const run = () => forwardToSpring(req, res, "workspaces", new URL(origin));
   await run();
   assert.equal(res.code, 504);
-  assert.deepEqual(attempts, ["/healthz"]);
+  assert.deepEqual(attempts, ["/startup"]);
   stub.mock.mockImplementation(async (url, options) => {
     attempts.push(url.pathname);
-    if (url.pathname === "/healthz") return Response.json({ status: "up" });
+    if (url.pathname === "/startup") return Response.json({ status: "up" });
     assert.equal(options.method, "POST");
     throw Error("lost response");
   });
   await assert.rejects(run(), /lost response/);
-  assert.deepEqual(attempts, ["/healthz", "/healthz", "/api/workspaces"]);
+  assert.deepEqual(attempts, ["/startup", "/startup", "/api/workspaces"]);
 });
 
 test("same-origin gateway strips spoofed infrastructure headers and never retries writes", async (t) => {
