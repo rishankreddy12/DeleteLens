@@ -39,7 +39,9 @@ export function createWakeGate({
       await sleep(Math.min(delay, Math.max(0, deadline - now())));
       delay = Math.min(delay * 2, 8000);
     }
-    return false;
+    // A request can join a shared probe just before the background budget
+    // expires. It still needs standby, even if its own timer hasn't fired.
+    return USE_STANDBY;
   }
 
   return {

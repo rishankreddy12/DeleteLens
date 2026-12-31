@@ -5,6 +5,7 @@ import handler from "../../frontend/api/index.js";
 import {
   createWakeGate,
   forwardToSpring,
+  USE_STANDBY,
 } from "../../frontend/cloud/spring.mjs";
 
 const origin = "https://example.onrender.com";
@@ -55,7 +56,7 @@ test("persistent outages are bounded and readiness recovers on a later visit", a
     probe: async () =>
       up ? Response.json({ status: "up" }) : new Response("", { status: 502 }),
   });
-  assert.equal(await gate.ready(origin), false);
+  assert.equal(await gate.ready(origin), USE_STANDBY);
   assert.equal(elapsed, 100_000);
   up = true;
   assert.equal(await gate.ready(origin), true);
