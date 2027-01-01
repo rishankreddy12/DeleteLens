@@ -2,7 +2,10 @@ package com.deletelens.cloud;
 
 import java.net.URI;
 import java.net.http.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
@@ -27,10 +30,14 @@ class StorageCheck {
 
   @EventListener(ApplicationReadyEvent.class)
   public void checkServices() {
-    if (
-      System.getenv("RENDER") == null || db.source.getJdbcUrl() == null
-    ) return;
-    tasks.submit(() ->
+    if (Secrets.testing() || db.source.getJdbcUrl() == null) return;
+    tasks.submit(this::inspect);
+  }
+
+  // Only used at startup and by the authenticated pre-cutover check.
+  Map<String, Boolean> inspect() {
+    return Map.of(
+      "PostgreSQL",
       probe("PostgreSQL", () -> {
         var state = db.one(
           """
@@ -39,31 +46,26 @@ class StorageCheck {
             select from dl_private.workspaces where mode='SANDBOX' and native_state is null
              and to_regnamespace('dl_'||replace(id::text,'-','')) is null
            ) as populated,
-           exists(select from dl_private.history) as history,
-           exists(select from dl_private.workspaces where native_state is not null and dialect='MySQL') as mysql
+           exists(select from dl_private.history) as history
           """
         );
-        return state.path("populated").asBoolean()
-          ? "existing schemas verified, history=" +
-              state.path("history").asBoolean() +
-              ", native MySQL=" +
-              state.path("mysql").asBoolean()
-          : "empty or missing schemas";
-      })
-    );
-    tasks.submit(() ->
+        return (
+          state.path("populated").asBoolean() &&
+          state.path("history").asBoolean()
+        );
+      }),
+      "MySQL",
       probe("MySQL", () -> {
-        if (storage.mysql == null) return "invalid or missing connection URL";
+        if (storage.mysql == null) return false;
         try (
           var c = storage.connect();
           var s = c.createStatement();
           var rs = s.executeQuery("SELECT 1")
         ) {
-          return rs.next() ? "verified" : "no response";
+          return rs.next();
         }
-      })
-    );
-    tasks.submit(() ->
+      }),
+      "SQLite",
       probe("SQLite", () -> {
         var rev = db
           .one(
@@ -72,17 +74,24 @@ class StorageCheck {
           .path("rev")
           .asText(null);
         if (rev != null) {
-          byte[] bytes = storage.blob("GET", rev, null);
-          return bytes.length > 16 &&
+          byte[] bytes =
+            storage.dir == null
+              ? storage.blob("GET", rev, null)
+              : Files.readAllBytes(
+                  Path.of(storage.dir, NativeStorage.rev(rev))
+                );
+          return (
+            bytes.length > 16 &&
             new String(
               bytes,
               0,
               15,
               java.nio.charset.StandardCharsets.US_ASCII
             ).equals("SQLite format 3")
-            ? "existing file verified"
-            : "invalid file";
+          );
         }
+        if (storage.dir != null) return Files.isDirectory(Path.of(storage.dir));
+        if (storage.token == null || storage.token.isBlank()) return false;
         var request = HttpRequest.newBuilder(
           URI.create("https://vercel.com/api/blob?limit=1&prefix=sqlite%2F")
         )
@@ -95,21 +104,23 @@ class StorageCheck {
           request,
           HttpResponse.BodyHandlers.ofString()
         );
-        return response.statusCode() == 200 &&
+        return (
+          response.statusCode() == 200 &&
           db.json.readTree(response.body()).path("blobs").isArray()
-          ? "store verified, no active revisions"
-          : "storage check failed";
+        );
       })
     );
   }
 
   interface Probe {
-    String check() throws Exception;
+    boolean check() throws Exception;
   }
 
-  static void probe(String name, Probe test) {
+  static boolean probe(String name, Probe test) {
     try {
-      log.info("Storage check {}: {}", name, test.check());
+      boolean ok = test.check();
+      log.info("Storage check {}: {}", name, ok ? "verified" : "incomplete");
+      return ok;
     } catch (Exception failure) {
       Throwable cause = failure;
       while (cause.getCause() != null && cause != cause.getCause())
@@ -120,6 +131,7 @@ class StorageCheck {
         cause.getClass().getSimpleName(),
         failure instanceof java.sql.SQLException e ? e.getSQLState() : ""
       );
+      return false;
     }
   }
 }

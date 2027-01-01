@@ -1,0 +1,7 @@
+-XX:ActiveProcessorCount=1
+-XX:+UseSerialGC
+-XX:TieredStopAtLevel=1
+-XX:+ExitOnOutOfMemoryError
+-Xms64m
+-Xmx512m
+-Djava.io.tmpdir=/tmp

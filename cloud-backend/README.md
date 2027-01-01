@@ -25,6 +25,38 @@ docker build -t deletelens-cloud:local cloud-backend
 
 The [integration runner](tests/verify.ps1) starts disposable databases and a real Spring server, then sends the existing preview and native suites through HTTP. The additional tests cover session compatibility, reset and code replay, gateway authentication, sharing, account isolation and legacy workspace data. Test credentials are random and local. These tests use a local SQLite directory and a loopback Gmail HTTP fixture on port 18190. They do not send real mail or contact the private Blob store. The [bootstrap SQL](src/main/resources/bootstrap.sql) is for a new empty test database only. The JAR performs no automatic production DDL migration.
 
+## Uppcoder Spark candidate
+
+The release uses Java 21 on Linux. The build and tests use Node locally. Keep Render and the existing Vercel release available until all hosted checks pass.
+
+1. Confirm a hard zero-cost limit and idle policy in [Spark billing](https://portal.uppcoder.com/pricing). Check the daily CPU and monthly transfer limits, including what happens at exhaustion. [Terms sections 6.12 and 16.5](https://portal.uppcoder.com/terms) allow charges or suspension and removal of inactive free apps. Stop if free operation is uncertain.
+2. Run the Maven build above from a clean, committed backend, then run these commands from the repository root. The local Linux test uses one CPU, a 1 GiB memory limit and [the release JVM options](uppcoder/jvm.options). It checks an existing session, three engines and a 301-row simulation across a restart. The CPU measurement includes creating workspaces. Measure again on the actual provider.
+
+```powershell
+docker build -t deletelens-spring:spark cloud-backend
+if ($LASTEXITCODE) { throw 'Image build failed' }
+$digest = docker run --rm --network none --entrypoint sha256sum deletelens-spring:spark /app/service.jar
+if ($LASTEXITCODE) { throw 'Image verification failed' }
+& ./cloud-backend/tests/verify.ps1 -Spark -Browser
+if ($LASTEXITCODE) { throw 'Verification failed' }
+& ./cloud-backend/package-uppcoder.ps1 -VerifiedSha256 ($digest -split ' ')[0]
+```
+
+3. Extract the resulting ZIP from `cloud-backend/target` into a private application directory outside the public web root. Use a non-root account with temporary storage and `sha256sum`. Set the assigned port in `PORT` or `APP_PORT` (default 8080). Launch via `sh start.sh`. Never set `DL_INTEGRATION_TEST` or `DL_TEST_SQLITE_DIR` on the host.
+4. Before launch, configure the credentials in the table below in private server settings. For staging, use separate test stores, independent OTP and gateway keys, a dedicated Vercel preview origin and a real authorized Gmail sender. Only initialize an empty disposable PostgreSQL database with bootstrap SQL. Set the following additional variables from independently verified deployment records.
+
+| Setting | Value |
+| --- | --- |
+| DL_DEPLOYMENT | `staging` during evaluation. Use `production` only for the approved switch. |
+| DL_ORIGIN | Exact HTTPS frontend origin without a trailing slash. The public DeleteLens origin is rejected in staging. |
+| DL_POSTGRES_TARGET | Expected pooled host, port and database, such as `test.example.org:5432/playground`. |
+| DL_MYSQL_TARGET | Expected MySQL host, port and database, such as `mysql.example.org:3306/playground`. |
+| DL_BLOB_STORE_ID | Expected private Blob store ID, excluding the token and hostname. |
+
+5. Check process health at `/healthz` and database availability on demand at `/api/health`. Create test workspaces for each engine and save simulation history. Query `/readyz?deep=true` directly from a trusted operator client with the secret `X-DL-Gateway` header. Missing authorization returns 403. Require 200, `verified` and all three flags true. An empty staging database will fail. This samples PostgreSQL metadata and schema presence, checks a MySQL connection and reads one SQLite header or checks store access. Verify every workspace and native revision separately.
+6. Route only an isolated preview to the candidate HTTPS host. Preserve the original proxy header transforms. Use a preview-only key. Check OTP delivery and redemption, access controls, deep links, SQL, sharing, previews, history, cancellation and recovery from 503s. Leave it idle overnight with no keep-alive. Compare process uptime, latency, CPU, transfer and Neon reconnection after idle.
+7. Before switching, test restoring backups in isolation. Drain writes and jobs. Compare private inventories of account and workspace counts, schema fingerprints, rows, native revisions and history. Keep the same production domain, proof key, database targets and session cookies. Check the inventory again after switching. On failure stop affected writes, restore the previous Vercel route and test Render and mail. Preserve newer valid writes.
+
 ## Render Free deployment
 
 The [Render image](Render.Dockerfile) builds the rules and JAR directly from the repository root. It runs as a non-root user and caps the Java heap at 270 MiB. Password hashing uses one slot at a time to preserve the existing scrypt parameters within the free memory limit. The browser keeps the same origin, routes, cookies and React components.

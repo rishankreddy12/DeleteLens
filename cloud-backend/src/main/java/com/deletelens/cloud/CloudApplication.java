@@ -15,6 +15,10 @@ import org.springframework.context.annotation.Bean;
 public class CloudApplication {
 
   public static void main(String[] args) {
+    // The Docker class-archive training process exits before serving requests.
+    if (
+      !"onRefresh".equals(System.getProperty("spring.context.exit"))
+    ) DeploymentSettings.validate(System.getenv());
     SpringApplication.run(CloudApplication.class, args);
   }
 

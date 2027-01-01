@@ -15,6 +15,7 @@ class ApiController {
   final Db db;
   final Accounts accounts;
   final WorkspaceEngine engine;
+  final StorageCheck storageCheck;
   final ExecutorService tasks;
   final String key = System.getenv("DL_GATEWAY_KEY");
   final String origin = System.getenv().getOrDefault(
@@ -28,11 +29,13 @@ class ApiController {
     Db db,
     Accounts accounts,
     WorkspaceEngine engine,
+    StorageCheck storageCheck,
     ExecutorService tasks
   ) {
     this.db = db;
     this.accounts = accounts;
     this.engine = engine;
+    this.storageCheck = storageCheck;
     this.tasks = tasks;
     if (key == null || key.length() < 32) throw new IllegalStateException(
       "DL_GATEWAY_KEY required"
@@ -84,6 +87,17 @@ class ApiController {
     if (!Secrets.same(key, request.getHeader("X-DL-Gateway"))) {
       response.setStatus(403);
       return Map.of("status", "denied");
+    }
+    if ("true".equals(request.getParameter("deep"))) {
+      var checks = storageCheck.inspect();
+      boolean ready = checks.values().stream().allMatch(Boolean::booleanValue);
+      if (!ready) response.setStatus(503);
+      return Map.of(
+        "status",
+        ready ? "verified" : "incomplete",
+        "storage",
+        checks
+      );
     }
     try {
       if (

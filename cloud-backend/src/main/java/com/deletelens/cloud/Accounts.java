@@ -36,12 +36,8 @@ class Accounts {
     GmailDelivery gmail
   ) {
     this.gmail = gmail;
-    // Do not promote a Render revision with a missing mail configuration.
-    // The image's build-only class archive has no database URL.
     if (
-      System.getenv("RENDER") != null &&
-      db.source.getJdbcUrl() != null &&
-      !canDeliver()
+      db.source.getJdbcUrl() != null && !canDeliver()
     ) throw new IllegalStateException("Gmail OAuth and OTP settings required");
     this.db = db;
     this.engine = engine;
