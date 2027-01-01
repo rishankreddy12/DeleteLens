@@ -11,3 +11,6 @@ test-results
 playwright-report
 **/*.test.*
 **/*.log
+**/deletelens-gmail.json
+**/client_secret*.json
+**/*.dpapi

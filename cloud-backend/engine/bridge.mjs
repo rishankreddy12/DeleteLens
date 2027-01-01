@@ -1,5 +1,5 @@
-import { collect } from "../../frontend/cloud/native.mjs";
-export { schemaOf, createWorkspace } from "../../frontend/cloud/workspaces.mjs";
+import { collect } from "./native.mjs";
+export { schemaOf, createWorkspace } from "./workspaces.mjs";
 
 export function invoke(operation, ...args) {
   const { error, result } = JSON.parse(

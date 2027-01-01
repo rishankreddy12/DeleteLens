@@ -11,8 +11,6 @@ import java.util.concurrent.*;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import org.bouncycastle.crypto.generators.SCrypt;
-import org.springframework.mail.SimpleMailMessage;
-import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -26,55 +24,25 @@ class Accounts {
     "d5d7510ae95fdf2bd0f1a9fed38b9bb2a850cb670e347021cb93d94b3eda65ac";
   // One scrypt calculation uses ~128 MiB. Retain the original password cost.
   static final Semaphore HASH_SLOTS = new Semaphore(1);
-  final boolean relay = "vercel".equals(System.getenv("DL_OTP_DELIVERY"));
-  final java.net.http.HttpClient http = java.net.http.HttpClient.newBuilder()
-    .connectTimeout(java.time.Duration.ofSeconds(6))
-    .build();
-
-  JsonNode relayCode(
-    String operation,
-    String email,
-    String purpose,
-    String code
-  ) throws Exception {
-    String url = "https://deletelens.vercel.app/api/internal/otp";
-    if (testing()) url = "http://127.0.0.1:18190/api/internal/otp";
-    var payload = db.json.writeValueAsString(
-      Map.of(
-        "operation",
-        operation,
-        "email",
-        email,
-        "purpose",
-        purpose,
-        "code",
-        code
-      )
-    );
-    var req = java.net.http.HttpRequest.newBuilder(java.net.URI.create(url))
-      .timeout(java.time.Duration.ofSeconds(20))
-      .header("Content-Type", "application/json")
-      .header("X-DL-Gateway", System.getenv("DL_GATEWAY_KEY"))
-      .POST(java.net.http.HttpRequest.BodyPublishers.ofString(payload))
-      .build();
-    var response = http.send(
-      req,
-      java.net.http.HttpResponse.BodyHandlers.ofString()
-    );
-    check(response.statusCode() != 400, 400, INVALID);
-    check(
-      response.statusCode() == 200,
-      503,
-      "Email verification is unavailable."
-    );
-    return db.json.readTree(response.body());
-  }
-
+  final GmailDelivery gmail;
   final Db db;
   final WorkspaceEngine engine;
   final ExecutorService tasks;
 
-  Accounts(Db db, WorkspaceEngine engine, ExecutorService tasks) {
+  Accounts(
+    Db db,
+    WorkspaceEngine engine,
+    ExecutorService tasks,
+    GmailDelivery gmail
+  ) {
+    this.gmail = gmail;
+    // Do not promote a Render revision with a missing mail configuration.
+    // The image's build-only class archive has no database URL.
+    if (
+      System.getenv("RENDER") != null &&
+      db.source.getJdbcUrl() != null &&
+      !canDeliver()
+    ) throw new IllegalStateException("Gmail OAuth and OTP settings required");
     this.db = db;
     this.engine = engine;
     this.tasks = tasks;
@@ -176,36 +144,24 @@ class Accounts {
     );
   }
 
+  private boolean canDeliver() {
+    return (
+      gmail.configured() &&
+      System.getenv().getOrDefault("DL_OTP_SECRET", "").length() >= 32
+    );
+  }
+
   void requestCode(JsonNode body, String ip) throws Exception {
     String address = email(body),
       purpose = body.path("purpose").asText();
     require(Set.of("signup", "reset").contains(purpose));
-    String user = System.getenv().getOrDefault("GMAIL_USER", "").strip();
-    String pass = System.getenv()
-      .getOrDefault("GMAIL_APP_PASSWORD", "")
-      .replaceAll("\\s", "");
-    check(
-      relay ||
-        (user.contains("@") &&
-          pass.length() == 16 &&
-          System.getenv().getOrDefault("DL_OTP_SECRET", "").length() >= 32),
-      503,
-      "Email delivery is unavailable."
-    );
+    check(canDeliver(), 503, "Email delivery is unavailable.");
     limit("mail-ip:" + ip, 15, 900);
     limit("mail-delay:" + address, 1, 60);
     limit("mail-address:" + address, 4, 900);
-    if (relay) {
-      check(
-        relayCode("issue", address, purpose, "").path("accepted").asBoolean(),
-        503,
-        "Email delivery is unavailable."
-      );
-      return;
-    }
     tasks.submit(() -> {
       try {
-        deliver(address, purpose, user, pass);
+        deliver(address, purpose);
       } catch (Exception e) {
         org.slf4j.LoggerFactory.getLogger(Accounts.class).warn(
           "Verification delivery failed"
@@ -214,12 +170,7 @@ class Accounts {
     });
   }
 
-  void deliver(
-    String address,
-    String purpose,
-    String user,
-    String pass
-  ) throws Exception {
+  void deliver(String address, String purpose) throws Exception {
     var account = db.one(
       "select id from dl_private.accounts where email=$1",
       address
@@ -242,39 +193,7 @@ class Accounts {
       proof(recipient, purpose, nonce, code)
     );
     try {
-      var mail = new JavaMailSenderImpl();
-      mail.setHost("smtp.gmail.com");
-      mail.setPort(465);
-      mail.setUsername(user);
-      mail.setPassword(pass);
-      var options = mail.getJavaMailProperties();
-      for (String option : List.of(
-        "auth",
-        "ssl.enable",
-        "ssl.checkserveridentity"
-      ))
-        options.setProperty("mail.smtp." + option, "true");
-      for (String timeout : List.of(
-        "timeout",
-        "connectiontimeout",
-        "writetimeout"
-      ))
-        options.setProperty("mail.smtp." + timeout, "10000");
-      String action = purpose.equals("signup")
-        ? "verify your email"
-        : "reset your password";
-      var message = new SimpleMailMessage();
-      message.setTo(address);
-      message.setFrom(user);
-      message.setSubject("DeleteLens · " + action);
-      message.setText(
-        "Use " +
-          code +
-          " to " +
-          action +
-          " in DeleteLens. This code expires in 10 minutes. Never share it. If you did not request this, ignore this email."
-      );
-      mail.send(message);
+      gmail.send(address, purpose, code);
     } catch (Exception ex) {
       db.rows(
         "delete from dl_private.email_codes where recipient=$1 and purpose=$2 and nonce=$3",
@@ -376,6 +295,7 @@ class Accounts {
       return session(address, account.get("owner").asBoolean());
     }
     limit("verification:" + address, 15, 900);
+    check(canDeliver(), 503, "Email verification is unavailable.");
     String recipient = digest(address),
       purpose = reset ? "reset" : "signup",
       code = body.path("code").asText("");
@@ -385,22 +305,18 @@ class Accounts {
       INVALID
     );
     // Failed guesses must survive rollback of the account transaction.
-    var row = relay
-      ? relayCode("verify", address, purpose, code)
-      : db.one(
-          "update dl_private.email_codes set attempts=attempts+1 where recipient=$1 and purpose=$2 and expires>now() and attempts<5 returning nonce,proof,account",
-          recipient,
-          purpose
-        );
+    var row = db.one(
+      "update dl_private.email_codes set attempts=attempts+1 where recipient=$1 and purpose=$2 and expires>now() and attempts<5 returning nonce,proof,account",
+      recipient,
+      purpose
+    );
     String nonce = row.path("nonce").asText();
     check(
       !row.isMissingNode() &&
-        (relay
-          ? nonce.matches(ApiController.ID)
-          : same(
-              row.path("proof").asText(),
-              proof(recipient, purpose, nonce, code)
-            )),
+        same(
+          row.path("proof").asText(),
+          proof(recipient, purpose, nonce, code)
+        ),
       400,
       INVALID
     );

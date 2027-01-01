@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { check } from "./validation.mjs";
+import { check } from "../../frontend/cloud/validation.mjs";
 import { ident, field, find, fields, tables } from "./native-schema.mjs";
 
 const names = (t) => t.columns.map((c) => c.name);

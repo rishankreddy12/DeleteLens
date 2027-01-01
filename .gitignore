@@ -12,3 +12,6 @@ playwright-report/
 .env.*
 !.env.example
 dist-cloud/
+deletelens-gmail.json
+client_secret*.json
+*.dpapi

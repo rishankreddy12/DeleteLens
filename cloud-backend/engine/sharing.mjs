@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { actions, catalog, check, q, table } from "./schema.mjs";
-import { transaction, db, schemaOf, createWorkspace } from "./store.mjs";
+import { transaction, db, schemaOf, createWorkspace } from "./bridge.mjs";
 
 const digest = (code) => createHash("sha256").update(code).digest("hex");
 const typePattern =

@@ -12,7 +12,7 @@ const bundle = await rolldown({
     {
       name: "jdbc",
       resolveId(id) {
-        if (["node:crypto", "./native-driver.mjs", "./store.mjs"].includes(id))
+        if (id === "node:crypto")
           return resolve("engine/bridge.mjs");
         if (!id.startsWith(".") && !id.includes("/") && !id.includes("\\"))
           this.error("Unexpected external import " + id);

@@ -1,7 +1,5 @@
 import { test, expect } from "@playwright/test";
 import { basename, join } from "node:path";
-import { dispatch } from "../api/index.js";
-import { db, initialize } from "../cloud/store.mjs";
 
 test("table designer, spreadsheet paste and SQL results", async ({ page }) => {
   test.skip(
@@ -15,6 +13,8 @@ test("table designer, spreadsheet paste and SQL results", async ({ page }) => {
     "/playground",
     "test",
   ]);
+  const { dispatch } = await import("../../cloud-backend/tests/http.mjs");
+  const { db, initialize } = await import("../cloud-tests/fixtures.mjs");
   const account = { id: crypto.randomUUID() };
   await initialize();
   await db(

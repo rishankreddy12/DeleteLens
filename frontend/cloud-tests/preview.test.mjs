@@ -1,9 +1,9 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {dispatch} from '../api/index.js'
-import {transaction,schemaOf,db,initialize,createWorkspace} from '../cloud/store.mjs'
-import {catalog,q} from '../cloud/schema.mjs'
+import {dispatch} from '../../cloud-backend/tests/http.mjs'
+import {transaction,schemaOf,db,initialize,legacyWorkspace} from './fixtures.mjs'
+import {catalog,q} from '../../cloud-backend/engine/schema.mjs'
 import {analyze} from '../cloud/analyze.mjs'
 import {randomUUID} from 'node:crypto'
 const url=new URL(process.env.DATABASE_URL)
@@ -202,7 +202,7 @@ test("dialect choice is scoped, saved, and preserved on schema import",async()=>
  await assert.rejects(call("workspaces",{name:"Invalid",mode:"SANDBOX",dialect:"unknown"}),/dialect/);
  for(const dialect of ["MySQL","SQLite"]){
  const mysql=dialect==="MySQL";
- const w=await transaction(null,true,c=>createWorkspace(c,account,dialect,null,randomUUID(),dialect,false));
+ const w=await transaction(null,true,c=>legacyWorkspace(c,account,randomUUID(),dialect));
  assert.equal(w.dialect,dialect);
  assert.equal((await call("workspaces")).find(x=>x.id===w.id).dialect,dialect);
  const path="workspaces/"+w.id+"/",sql=text=>call(path+"worksheet",{sql:text});

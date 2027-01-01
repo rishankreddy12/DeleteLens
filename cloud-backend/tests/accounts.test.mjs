@@ -7,7 +7,7 @@ import {
   createHash,
   createHmac,
 } from "node:crypto";
-import { db, initialize } from "../../frontend/cloud/store.mjs";
+import { db, initialize } from "../../frontend/cloud-tests/fixtures.mjs";
 import { http } from "./http.mjs";
 await initialize();
 test("Node password and session continuity, scope, logout and reset", async () => {

@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { dispatch } from "../api/index.js";
-import { db, initialize, workspace } from "../cloud/store.mjs";
+import { dispatch } from "../../cloud-backend/tests/http.mjs";
+import { db, initialize, workspace } from "./fixtures.mjs";
 import { DatabaseSync } from "node:sqlite";
 import mysql from "mysql2/promise";
 import { randomUUID } from "node:crypto";

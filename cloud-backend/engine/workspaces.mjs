@@ -1,9 +1,9 @@
-// Portable workspace operations shared by the Vercel and Spring runtimes.
+// Workspace operations run inside Spring through the JDBC bridge.
 import { startNative, nativeAnalysis, retire } from "./native.mjs";
 import { randomUUID } from "node:crypto";
 import { check, q, catalog } from "./schema.mjs";
-import { analyze, validate } from "./analyze.mjs";
-import { db, readers, transaction } from "./store.mjs";
+import { analyze, validate } from "../../frontend/cloud/analyze.mjs";
+import { db, readers, transaction } from "./bridge.mjs";
 
 export const schemaOf = (w) =>
   w.mode === "SANDBOX" && !w.native_state && !w.native

@@ -26,5 +26,4 @@ RUN RENDER=true DL_GATEWAY_KEY=build-only-placeholder-never-used-at-runtime \
     -Dspring.context.exit=onRefresh -jar service.jar && test -s service.jsa
 USER 10001:10001
 EXPOSE 10000
-ENV DL_OTP_DELIVERY=vercel
 ENTRYPOINT ["java","-XX:SharedArchiveFile=/app/service.jsa","-XX:+UseSerialGC","-XX:ActiveProcessorCount=1","-XX:TieredStopAtLevel=1","-Xms64m","-Xmx270m","-XX:NewRatio=5","-XX:MaxDirectMemorySize=20m","-XX:ReservedCodeCacheSize=32m","-XX:+ExitOnOutOfMemoryError","-jar","service.jar"]

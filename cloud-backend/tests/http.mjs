@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes, createHash } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
-import { db } from "../../frontend/cloud/store.mjs";
+import { db } from "../../frontend/cloud-tests/fixtures.mjs";
 assert.equal(process.env.DL_INTEGRATION_TEST, "true");
 assert.equal(new URL(process.env.DATABASE_URL).host, "127.0.0.1:55481");
 const tokens = new Map();

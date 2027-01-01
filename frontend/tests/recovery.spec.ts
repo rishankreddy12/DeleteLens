@@ -11,6 +11,7 @@ test.beforeEach(async ({ page }) => {
           p === "/" ? "index.html" : "assets/" + basename(p),
         ),
       });
+    if (p === "/api/health") return route.fulfill({ json: { status: "up" } });
     if (p === "/api/session")
       return route.fulfill({ json: { authenticated: true } });
     if (p === "/api/workspaces")
@@ -47,6 +48,17 @@ test("missing nested URL has a usable mobile fallback with reduced motion", asyn
   await expect(page.getByText("Test DB")).toBeVisible();
 });
 
+test("a sleeping service recovers without a manual retry", async ({ page }) => {
+  await page.route(
+    "**/api/session",
+    (route) => route.fulfill({ status: 503 }),
+    { times: 1 },
+  );
+  await page.goto("/");
+  await expect(page.getByText("Test DB")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
 test("session, workspaces, schema, rows and history recover independently", async ({
   page,
 }) => {
@@ -65,7 +77,8 @@ test("session, workspaces, schema, rows and history recover independently", asyn
           contentType: "text/html",
           body: "<b>private diagnostics</b>",
         }),
-      { times: 1 },
+      // The transport retries a transient gateway response once after readiness.
+      { times: status === 503 || status === 200 ? 2 : 1 },
     );
   }
   const retry = page.getByRole("button", { name: "Retry", exact: true });

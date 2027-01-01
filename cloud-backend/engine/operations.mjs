@@ -1,14 +1,14 @@
-import { nativeRequest, collect } from "../../frontend/cloud/native.mjs";
+import { nativeRequest, collect } from "./native.mjs";
 import { db } from "./bridge.mjs";
-import { change } from "../../frontend/cloud/structure.mjs";
-import { worksheet } from "../../frontend/cloud/worksheet.mjs";
+import { change } from "./structure.mjs";
+import { worksheet } from "./worksheet.mjs";
 import {
   catalog,
   table,
   check,
   browse,
   edit,
-} from "../../frontend/cloud/schema.mjs";
+} from "./schema.mjs";
 import {
   create,
   schemaOf,
@@ -16,8 +16,8 @@ import {
   enqueue,
   preview,
   workspace,
-} from "../../frontend/cloud/workspaces.mjs";
-import { share, importStructure } from "../../frontend/cloud/sharing.mjs";
+} from "./workspaces.mjs";
+import { share, importStructure } from "./sharing.mjs";
 import { validate } from "../../frontend/cloud/analyze.mjs";
 import { transaction, readers } from "./bridge.mjs";
 

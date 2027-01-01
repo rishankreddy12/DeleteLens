@@ -11,8 +11,8 @@ import {
   relation,
   column,
   table,
-} from "./validation.mjs";
-export * from "./validation.mjs";
+} from "../../frontend/cloud/validation.mjs";
+export * from "../../frontend/cloud/validation.mjs";
 export async function catalog(c, schema, dialect = "PostgreSQL") {
   const query = `select c.oid,n.nspname,c.relname,
         array(select attname::text from pg_constraint k,unnest(k.conkey) with ordinality u(num,pos)

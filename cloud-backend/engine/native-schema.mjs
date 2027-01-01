@@ -6,7 +6,7 @@ import {
   storageType,
   table,
   name,
-} from "./validation.mjs";
+} from "../../frontend/cloud/validation.mjs";
 import { parseStructure } from "./worksheet.mjs";
 
 export const tables = (cat) => Object.values(cat.tables);

@@ -7,8 +7,8 @@ import {
   createHmac,
   scryptSync,
 } from "node:crypto";
-import { db, initialize } from "../../frontend/cloud/store.mjs";
-import { dispatch as legacy } from "../../frontend/api/index.js";
+import { db, initialize } from "../../frontend/cloud-tests/fixtures.mjs";
+import { dispatch as secondSession } from "./http.mjs";
 import { http } from "./http.mjs";
 await initialize();
 test("legacy data across cutover, owner isolation, private sharing and account cleanup", async () => {
@@ -62,8 +62,8 @@ test("legacy data across cutover, owner isolation, private sharing and account c
     }).toString("base64url"),
     stored[5],
   );
-  const old = (path, body) =>
-    legacy(
+  const viaSession = (path, body) =>
+    secondSession(
       body ? "POST" : "GET",
       path,
       new URLSearchParams(),
@@ -72,16 +72,16 @@ test("legacy data across cutover, owner isolation, private sharing and account c
       account,
     );
   for (const dialect of ["PostgreSQL", "SQLite", "MySQL"]) {
-    const workspace = await old("workspaces", {
+    const workspace = await viaSession("workspaces", {
       name: "Existing",
       mode: "SANDBOX",
       dialect,
     });
     const base = "workspaces/" + workspace.id + "/";
-    await old(base + "worksheet", {
+    await viaSession(base + "worksheet", {
       sql: "create table students(id int primary key);insert into students values(42)",
     });
-    const cat = await old(base + "schema");
+    const cat = await viaSession(base + "schema");
     assert.equal((await request(base + "schema")).fingerprint, cat.fingerprint);
     assert.equal((await http("GET", base + "schema", null, guest)).status, 404);
     assert.deepEqual(
@@ -93,7 +93,7 @@ test("legacy data across cutover, owner isolation, private sharing and account c
       sql: "insert into students values(43)",
     });
     assert.equal(
-      (await old(base + "worksheet", { sql: "select * from students" }))
+      (await viaSession(base + "worksheet", { sql: "select * from students" }))
         .results[0].rows.length,
       2,
     );

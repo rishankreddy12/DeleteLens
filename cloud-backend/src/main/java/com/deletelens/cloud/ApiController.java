@@ -49,17 +49,30 @@ class ApiController {
     );
   }
 
-  // Safe to poll before a write. Never expose storage names or account data.
+  private long nextProbe;
+  private boolean available;
+
+  // Coalesce wake-ups across browser tabs and cap database load on this public URL.
+  private synchronized boolean databaseAvailable() {
+    if (System.currentTimeMillis() < nextProbe) return available;
+    try {
+      available =
+        db.source.getJdbcUrl() != null &&
+        db
+          .one("select to_regclass('dl_private.accounts') is not null as ready")
+          .path("ready")
+          .asBoolean();
+    } catch (Exception unavailable) {
+      available = false;
+    }
+    nextProbe = System.currentTimeMillis() + (available ? 5000 : 1500);
+    return available;
+  }
+
   @GetMapping("/api/health")
   Object healthApi(HttpServletResponse response) {
     response.setHeader("Cache-Control", "no-store");
-    try {
-      if (db.source.getJdbcUrl() != null &&
-          db.one("select to_regclass('dl_private.accounts') is not null as ready")
-            .path("ready").asBoolean()) return Map.of("status","up");
-    } catch (Exception unavailable) {
-      // Waking a suspended database can outlive the first connection timeout.
-    }
+    if (databaseAvailable()) return Map.of("status", "up");
     response.setStatus(503);
     response.setHeader("Retry-After", "3");
     return Map.of("status", "starting");

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { parse } from "./worksheet.mjs";
-import { check, table } from "./validation.mjs";
-import { withEngine, eraseVersion, engines } from "./native-driver.mjs";
+import { check, table } from "../../frontend/cloud/validation.mjs";
+import { withEngine, eraseVersion, engines } from "./bridge.mjs";
 import { define, find, tables, build, link, change } from "./native-schema.mjs";
 import {
   constraint,

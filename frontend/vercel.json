@@ -3,47 +3,46 @@
   "buildCommand": "npm run build:cloud",
   "installCommand": "npm ci",
   "outputDirectory": "dist-cloud",
-  "regions": ["sin1"],
-  "functions": {
-    "api/index.js": {
-      "maxDuration": 200
-    }
-  },
-  "rewrites": [
+  "routes": [
     {
-      "source": "/api/:path*",
-      "destination": "/api/index?route=:path*"
+      "src": "/(.*)",
+      "headers": {
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "same-origin",
+        "X-Robots-Tag": "noindex, nofollow",
+        "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; script-src 'self'"
+      },
+      "continue": true
     },
     {
-      "source": "/workspaces/:slug",
-      "destination": "/index.html"
-    }
-  ],
-  "headers": [
-    {
-      "source": "/(.*)",
-      "headers": [
+      "src": "/api/([A-Za-z0-9/-]+)",
+      "dest": "https://deletelens-spring.onrender.com/api/$1",
+      "transforms": [
         {
-          "key": "X-Content-Type-Options",
-          "value": "nosniff"
+          "type": "request.headers",
+          "op": "set",
+          "target": {
+            "key": "x-dl-gateway"
+          },
+          "args": "$DL_GATEWAY_KEY",
+          "env": [
+            "DL_GATEWAY_KEY"
+          ]
         },
         {
-          "key": "X-Frame-Options",
-          "value": "DENY"
-        },
-        {
-          "key": "Referrer-Policy",
-          "value": "same-origin"
-        },
-        {
-          "key": "X-Robots-Tag",
-          "value": "noindex, nofollow"
-        },
-        {
-          "key": "Content-Security-Policy",
-          "value": "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; script-src 'self'"
+          "type": "request.headers",
+          "op": "set",
+          "target": {
+            "key": "x-dl-ip"
+          },
+          "args": "vercel"
         }
       ]
+    },
+    {
+      "src": "/workspaces/[^/]+",
+      "dest": "/index.html"
     }
   ]
 }

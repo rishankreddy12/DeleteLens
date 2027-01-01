@@ -21,6 +21,7 @@ export function displayCell(value: string | null, type: string) {
   return value.replace(/^(\d{4})-(\d{2})-(\d{2})(?=$|[T ])/, "$3/$2/$1");
 }
 import dialects from "../cloud/dialects.json";
+import { cloudRequest } from "./cloudTransport";
 export type Dialect = keyof typeof dialects;
 export const columnTypes = (dialect: Dialect = "PostgreSQL") =>
   dialects[dialect];
@@ -189,10 +190,10 @@ async function request(path: string, options: RequestInit = {}) {
     : "";
   let response: Response, text: string;
   try {
+    if (cloud) return { ...(await cloudRequest(path, options)), caution };
     response = await fetch(path, {
       ...options,
-      // A sleeping cloud instance can take longer than a normal API call.
-      signal: AbortSignal.timeout(cloud || writing ? 95000 : 30000),
+      signal: AbortSignal.timeout(writing ? 95000 : 30000),
     });
     text = await response.text();
   } catch (e) {
