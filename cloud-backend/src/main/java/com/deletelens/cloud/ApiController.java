@@ -49,6 +49,22 @@ class ApiController {
     );
   }
 
+  // Safe to poll before a write. Never expose storage names or account data.
+  @GetMapping("/api/health")
+  Object healthApi(HttpServletResponse response) {
+    response.setHeader("Cache-Control", "no-store");
+    try {
+      if (db.source.getJdbcUrl() != null &&
+          db.one("select to_regclass('dl_private.accounts') is not null as ready")
+            .path("ready").asBoolean()) return Map.of("status","up");
+    } catch (Exception unavailable) {
+      // Waking a suspended database can outlive the first connection timeout.
+    }
+    response.setStatus(503);
+    response.setHeader("Retry-After", "3");
+    return Map.of("status", "starting");
+  }
+
   @GetMapping("/readyz")
   Object readiness(HttpServletRequest request, HttpServletResponse response) {
     response.setHeader("Cache-Control", "no-store");
@@ -97,6 +113,12 @@ class ApiController {
         "Origin rejected."
       );
       String ip = request.getHeader("X-DL-IP");
+      // The Vercel rewrite overwrites this marker and the gateway key together.
+      if ("vercel".equals(ip)) {
+        ip = request.getHeader("X-Vercel-Forwarded-For");
+        if (ip == null) ip = request.getHeader("X-Forwarded-For");
+        if (ip != null) ip = ip.split(",", 2)[0].strip();
+      }
       check(
         ip != null && ip.matches("[\\da-fA-F:.]{2,64}"),
         403,
