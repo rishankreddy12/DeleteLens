@@ -12,10 +12,10 @@ try {
   $out="target/uppcoder-$($revision.Substring(0,12))"
   if((Test-Path $out) -or (Test-Path "$out.zip")){throw 'Release already exists'}
   New-Item $out -ItemType Directory | Out-Null
-  Copy-Item $jar,uppcoder/start.sh,uppcoder/jvm.options -Destination $out
+  Copy-Item $jar,uppcoder/start.sh,uppcoder/configure-mail.sh,uppcoder/jvm.options -Destination $out
   $dir=(Resolve-Path $out).Path
   [IO.File]::WriteAllText("$dir/REVISION","$revision`n",[Text.Encoding]::ASCII)
-  $files=@('deletelens-cloud.jar','jvm.options','start.sh','REVISION')
+  $files=@('deletelens-cloud.jar','jvm.options','start.sh','configure-mail.sh','REVISION')
   $manifest=foreach($name in $files){
     $digest=(Get-FileHash "$dir/$name" -Algorithm SHA256).Hash.ToLowerInvariant()
     "$digest  $name"

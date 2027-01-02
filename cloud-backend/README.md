@@ -76,7 +76,7 @@ Use the existing [Render service](https://dashboard.render.com/web/srv-dcqjlehks
 
 ### Direct Gmail SMTP for Uppcoder
 
-Set these in the private settings of the Spring service. The browser and Vercel frontend never need the new mail credentials.
+Use managed private settings for the Spring service when available. Keep the new credentials out of the frontend, deployment template and Git Credentials field.
 
 | Variable | Value |
 | --- | --- |
@@ -89,6 +89,17 @@ Set these in the private settings of the Spring service. The browser and Vercel 
 No OAuth client, Gmail API enablement or Google Cloud billing setup is needed for this transport. Google requires [two-step verification and an eligible account](https://support.google.com/accounts/answer/185833). A dedicated sender mailbox limits exposure because app passwords have broader access than send-only OAuth. Never use an account password. Do not put credentials in Git, a ZIP, a command line or a support message.
 
 Before putting credentials on a host, verify the [Gmail SMTP endpoint](https://developers.google.com/workspace/gmail/imap/imap-smtp) is reachable from that host. With OpenSSL, use `openssl s_client -connect smtp.gmail.com:465 -servername smtp.gmail.com -verify_hostname smtp.gmail.com -verify_return_error -brief </dev/null`. For port 587 add `-starttls smtp` and change the port. Check the certificate result, then test signup and reset using an authorized mailbox in staging. Never retry a possibly delivered message through a different transport. The application invalidates rejected codes.
+
+#### Private terminal setup when no managed secret field is available
+
+Use this only after confirming the provider's billing limits, SMTP connectivity, and a private persistent home directory outside the repository and public web root. The server user and anyone with equivalent access can read the stored file. Prefer managed secrets when available.
+
+1. In the staging stack, open the Spring Boot component's **Terminal**. Use the same non-root user and home directory that will run the service. Change to the directory where the verified release ZIP was extracted.
+2. Run `sha256sum -c SHA256SUMS`. Compare the release ZIP's hash with the separately recorded release hash before trusting the package.
+3. Run `bash configure-mail.sh staging`. Enter the sender address. Paste the 16-character app password only at the hidden prompt. Do not include it in a command. If the terminal is shared or records input, stop and use a managed secret.
+4. Once the other staging settings are ready, launch with `DL_DEPLOYMENT=staging` and `sh start.sh`. Confirm real signup and reset delivery. A preconfigured `GMAIL_APP_PASSWORD` takes precedence over the file. A conflicting sender or an unsafe file stops startup.
+
+The helper stores the address and password as plaintext in `~/.deletelens/staging.smtp` with owner-only permissions (directory 700, file 600). The launcher reads data without executing it. Re-run the helper to rotate the credential and restart the service. Production requires a separate setup with `production` in place of `staging`. A replacement container may require re-entry. Never put the file into the release archive.
 
 ### Optional Gmail API transport
 
