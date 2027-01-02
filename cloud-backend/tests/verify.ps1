@@ -1,7 +1,8 @@
-param([switch]$Render,[switch]$Browser,[switch]$Spark)
+param([switch]$Render,[switch]$Browser,[switch]$Spark,[switch]$Smtp)
 $ErrorActionPreference='Stop'
 if($Spark -and $Render){throw 'Choose one container profile'}
 $container = $Render -or $Spark
+if($Smtp -and $container){throw 'The TLS SMTP fixture requires the local JVM'}
 Set-Location (Split-Path (Split-Path $PSScriptRoot))
 $run=[guid]::NewGuid().ToString('N')
 $pg="dl-pg-$run"
@@ -24,6 +25,17 @@ $env:GMAIL_USER='sender@example.test'
 $env:GMAIL_CLIENT_ID='fixture'
 $env:GMAIL_CLIENT_SECRET='fixture'
 $env:GMAIL_REFRESH_TOKEN='fixture'
+$env:GMAIL_APP_PASSWORD=''
+$env:DL_MAIL_TRANSPORT='gmail-api'
+$javaArgs=@('-Dserver.address=127.0.0.1')
+if($Smtp){
+  $env:DL_MAIL_TRANSPORT='smtp'
+  $env:GMAIL_SMTP_PORT='465'
+  $env:DL_TEST_SMTP_CERT=".local/spring-$run/smtp.p12"
+  keytool.exe -genkeypair -alias localhost -keystore $env:DL_TEST_SMTP_CERT -storetype PKCS12 -storepass fixture -keyalg RSA -keysize 2048 -validity 1 -dname CN=localhost -ext SAN=IP:127.0.0.1
+  if($LASTEXITCODE){throw 'Cannot create the loopback server certificate'}
+  $javaArgs+=@("-Djavax.net.ssl.trustStore=$env:DL_TEST_SMTP_CERT",'-Djavax.net.ssl.trustStorePassword=fixture')
+}
 $env:BLOB_READ_WRITE_TOKEN=''
 if($env:K_SERVICE -or $env:VERCEL){throw 'Local tests only'}
 try{
@@ -48,7 +60,7 @@ try{
    docker run --pull never --rm -d --name $api --network "container:$pg" @resources -e DL_INTEGRATION_TEST -e DL_GATEWAY_KEY -e DL_ORIGIN -e DL_OTP_SECRET -e GMAIL_USER -e GMAIL_CLIENT_ID -e GMAIL_CLIENT_SECRET -e GMAIL_REFRESH_TOKEN -e "DATABASE_URL=$($env:DATABASE_URL.Replace(':55481/',':5432/'))" -e "DL_MYSQL_URL=$($env:DL_MYSQL_URL.Replace(':55306/',':3306/'))" -e DL_TEST_SQLITE_DIR=/fixture --mount "type=bind,source=$env:DL_TEST_SQLITE_DIR,target=/fixture" $image
    if($LASTEXITCODE){throw 'Container startup failed'}
  }else{
-   $service=Start-Process -WindowStyle Hidden -FilePath java.exe -ArgumentList '-Dserver.address=127.0.0.1','-jar','cloud-backend/target/deletelens-cloud.jar' -PassThru -RedirectStandardOutput '.local/service.log' -RedirectStandardError '.local/errors.log'
+   $service=Start-Process -WindowStyle Hidden -FilePath java.exe -ArgumentList ($javaArgs+@('-jar','cloud-backend/target/deletelens-cloud.jar')) -PassThru -RedirectStandardOutput '.local/service.log' -RedirectStandardError '.local/errors.log'
  }
  for($i=0;$i -lt 60;$i++){
    if($service.HasExited){throw "Spring exited. Check .local/service.log"}

@@ -5,6 +5,8 @@ import { randomUUID, createHash } from "node:crypto";
 import { setTimeout as pause } from "node:timers/promises";
 import { db, initialize } from "../../frontend/cloud-tests/fixtures.mjs";
 import { http } from "./http.mjs";
+import { smtpFixture } from "./smtp-fixture.mjs";
+const smtp = process.env.DL_MAIL_TRANSPORT === "smtp";
 await initialize();
 
 test("Spring proxy boundary and database readiness", async () => {
@@ -27,28 +29,33 @@ test("Spring proxy boundary and database readiness", async () => {
   assert.equal((await http("POST", "internal/otp", {})).status, 401);
 });
 
-test("Gmail HTTPS protocol, signup, resend limit, password reset, single use and failed delivery", async (t) => {
+test(`${smtp ? "SMTP over TLS" : "Gmail HTTPS"}, signup, resend limit, password reset, single use and failed delivery`, async (t) => {
   let fail = false,
     refreshes = 0;
   const mail = [];
-  const server = createServer(async (req, res) => {
-    let body = "";
-    for await (const chunk of req) body += chunk;
-    if (req.url === "/token") {
-      const params = new URLSearchParams(body);
-      assert.equal(params.get("grant_type"), "refresh_token");
-      assert.equal(params.get("refresh_token"), "fixture");
-      refreshes++;
-      return res.end(
-        JSON.stringify({ access_token: "test-only", expires_in: 3600 }),
-      );
-    }
-    assert.equal(req.url, "/gmail/v1/users/me/messages/send");
-    assert.equal(req.headers.authorization, "Bearer test-only");
-    mail.push(Buffer.from(JSON.parse(body).raw, "base64url").toString());
-    res.statusCode = fail ? 403 : 200;
-    res.end("{}");
-  });
+  const server = smtp
+    ? smtpFixture((message) => {
+        mail.push(message);
+        return !fail;
+      })
+    : createServer(async (req, res) => {
+        let body = "";
+        for await (const chunk of req) body += chunk;
+        if (req.url === "/token") {
+          const params = new URLSearchParams(body);
+          assert.equal(params.get("grant_type"), "refresh_token");
+          assert.equal(params.get("refresh_token"), "fixture");
+          refreshes++;
+          return res.end(
+            JSON.stringify({ access_token: "test-only", expires_in: 3600 }),
+          );
+        }
+        assert.equal(req.url, "/gmail/v1/users/me/messages/send");
+        assert.equal(req.headers.authorization, "Bearer test-only");
+        mail.push(Buffer.from(JSON.parse(body).raw, "base64url").toString());
+        res.statusCode = fail ? 403 : 200;
+        res.end("{}");
+      });
   await new Promise((resolve) => server.listen(18190, "127.0.0.1", resolve));
   t.after(() => server.close());
   const email = randomUUID() + "@example.test",
@@ -87,7 +94,7 @@ test("Gmail HTTPS protocol, signup, resend limit, password reset, single use and
     (await http("POST", "auth/login", { email, password: "after123" })).status,
     200,
   );
-  assert.equal(refreshes, 1);
+  assert.equal(refreshes, smtp ? 0 : 1);
   fail = true;
   const other = randomUUID() + "@example.test";
   const rejected = await issue(other, "signup");

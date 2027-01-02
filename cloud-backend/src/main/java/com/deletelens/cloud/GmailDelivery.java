@@ -11,7 +11,7 @@ import java.time.Duration;
 import java.util.*;
 import org.springframework.stereotype.Service;
 
-/** Send-only Gmail OAuth over HTTPS. Tokens never enter the browser or database. */
+/** One transport per deployment. Never resubmit a possibly accepted message. */
 @Service
 final class GmailDelivery {
 
@@ -23,6 +23,7 @@ final class GmailDelivery {
   private final String client = setting("GMAIL_CLIENT_ID");
   private final String secret = setting("GMAIL_CLIENT_SECRET");
   private final String refresh = setting("GMAIL_REFRESH_TOKEN");
+  private final boolean smtp = "smtp".equals(setting("DL_MAIL_TRANSPORT"));
   private String bearer;
   private long renewAt;
 
@@ -34,13 +35,65 @@ final class GmailDelivery {
     return System.getenv().getOrDefault(key, "").strip();
   }
 
-  boolean configured() {
-    return (
-      sender.contains("@") &&
-      !client.isBlank() &&
-      !secret.isBlank() &&
-      !refresh.isBlank()
+  static boolean configured(Map<String, String> env) {
+    String sender = env.getOrDefault("GMAIL_USER", "").strip();
+    if (
+      !sender.matches("[^\\s@<>,;]+@[^\\s@<>,;]+\\.[^\\s@<>,;]+")
+    ) return false;
+    return switch (env.getOrDefault("DL_MAIL_TRANSPORT", "gmail-api")) {
+      case "smtp" -> Set.of("465", "587").contains(
+        env.getOrDefault("GMAIL_SMTP_PORT", "465")
+      ) &&
+        ((Secrets.testing() && "fixture".equals(env.get("GMAIL_CLIENT_ID"))) ||
+          password(env).matches("[a-zA-Z0-9]{16}"));
+      case "gmail-api" -> !env.getOrDefault("GMAIL_CLIENT_ID", "").isBlank() &&
+        !env.getOrDefault("GMAIL_CLIENT_SECRET", "").isBlank() &&
+        !env.getOrDefault("GMAIL_REFRESH_TOKEN", "").isBlank();
+      default -> false;
+    };
+  }
+
+  private static String password(Map<String, String> env) {
+    return env.getOrDefault("GMAIL_APP_PASSWORD", "").replaceAll("\\s+", "");
+  }
+
+  static Properties smtpSettings(int port) {
+    var settings = new Properties();
+    settings.setProperty("mail.smtp.auth", "true");
+    settings.setProperty("mail.smtp.ssl.checkserveridentity", "true");
+    settings.setProperty("mail.smtp.ssl.protocols", "TLSv1.3 TLSv1.2");
+    if (port == 465) {
+      settings.setProperty("mail.smtp.ssl.enable", "true");
+    } else if (port == 587) {
+      settings.setProperty("mail.smtp.starttls.enable", "true");
+      settings.setProperty("mail.smtp.starttls.required", "true");
+    } else throw new IllegalArgumentException("Unsupported SMTP port");
+    settings.setProperty("mail.smtp.connectiontimeout", "6000");
+    settings.setProperty("mail.smtp.timeout", "12000");
+    settings.setProperty("mail.smtp.writetimeout", "12000");
+    settings.setProperty("mail.smtp.quitwait", "false");
+    return settings;
+  }
+
+  private void sendSmtp(MimeMessage message) throws MessagingException {
+    int port = Integer.parseInt(
+      System.getenv().getOrDefault("GMAIL_SMTP_PORT", "465")
     );
+    var session = Session.getInstance(smtpSettings(port));
+    message.saveChanges();
+    try (var transport = session.getTransport("smtp")) {
+      if (Secrets.testing()) {
+        transport.connect("127.0.0.1", 18190, "sender@example.test", "fixture");
+      } else {
+        transport.connect(
+          "smtp.gmail.com",
+          port,
+          sender,
+          password(System.getenv())
+        );
+      }
+      transport.sendMessage(message, message.getAllRecipients());
+    }
   }
 
   private static String form(String input) {
@@ -102,6 +155,10 @@ final class GmailDelivery {
         " in DeleteLens. This code expires in 10 minutes. Never share it. If you did not request this, ignore this email.",
       "UTF-8"
     );
+    if (smtp) {
+      sendSmtp(message);
+      return;
+    }
     var bytes = new ByteArrayOutputStream();
     message.writeTo(bytes);
     String raw = Base64.getUrlEncoder()

@@ -6,7 +6,7 @@ This is the Spring Boot 3.5 service for the existing cloud API. The Windows owne
 
 1. [Vercel routing](../frontend/vercel.json) serves static React files and proxies same-origin `/api/*` directly to Spring. The edge overwrites `X-DL-Gateway` and the IP marker. The secret is available only on production deployments. Preview deployments can check `/api/health` but cannot open production sessions. There is no Vercel Function or runtime Node.js dependency.
 2. [ApiController](src/main/java/com/deletelens/cloud/ApiController.java) checks the gateway secret and original browser origin, enforces request limits, resolves ownership, routes workspaces and schedules previews. Its history and cancellation operations use the existing PostgreSQL state machine.
-3. [Accounts](src/main/java/com/deletelens/cloud/Accounts.java) handles scrypt, 12-hour sessions, signup, Gmail verification, password recovery, legacy ownership, throttling and account removal. Preserve the existing OTP secret and cookie domain. [GmailDelivery](src/main/java/com/deletelens/cloud/GmailDelivery.java) requests short-lived Google access tokens and sends MIME mail over HTTPS.
+3. [Accounts](src/main/java/com/deletelens/cloud/Accounts.java) handles scrypt, 12-hour sessions, signup, Gmail verification, password recovery, legacy ownership, throttling and account removal. Preserve the existing OTP secret and cookie domain. [GmailDelivery](src/main/java/com/deletelens/cloud/GmailDelivery.java) sends MIME mail directly through authenticated Gmail SMTP or the Gmail HTTPS API.
 4. [Db](src/main/java/com/deletelens/cloud/Db.java) owns pooled PostgreSQL JDBC connections, transaction isolation, the reader-role check, parameter binding and conversion of JSON and array results. [NativeStorage](src/main/java/com/deletelens/cloud/NativeStorage.java) manages MySQL JDBC sessions and SQLite files in private Blob storage. It keeps the original revision names. An edited native database replaces the active pointer only after staging succeeds.
 5. [WorkspaceEngine](src/main/java/com/deletelens/cloud/WorkspaceEngine.java) loads [shared domain operations](engine/operations.mjs) in a request-local GraalJS context. The existing JavaScript worksheet parser, schema operations, graph traversal, sharing and preview logic run in the JVM. [The bridge](engine/bridge.mjs) maps their database calls to the Java adapters. There is no Node process in the container. This is a mixed-language implementation. The browser's guest analyzer still runs locally.
 6. [Maven](pom.xml) invokes [the bundle step](build-engine.mjs) using the frontend's locked dependencies and packages the resulting engine alongside Java classes. The container receives the JAR only.
@@ -23,7 +23,9 @@ npm.cmd --prefix frontend run build:cloud
 docker build -t deletelens-cloud:local cloud-backend
 ```
 
-The [integration runner](tests/verify.ps1) starts disposable databases and a real Spring server, then sends the existing preview and native suites through HTTP. The additional tests cover session compatibility, reset and code replay, gateway authentication, sharing, account isolation and legacy workspace data. Test credentials are random and local. These tests use a local SQLite directory and a loopback Gmail HTTP fixture on port 18190. They do not send real mail or contact the private Blob store. The [bootstrap SQL](src/main/resources/bootstrap.sql) is for a new empty test database only. The JAR performs no automatic production DDL migration.
+For the SMTP signup and recovery suite, run `powershell.exe -NoProfile -File cloud-backend/tests/verify.ps1 -Smtp`. This starts a TLS-only mail fixture with a one-day loopback certificate trusted only by the test JVM. Run it separately from the container tests. The default local run uses a mock Gmail HTTPS API.
+
+The [integration runner](tests/verify.ps1) starts disposable databases and a real Spring server, then sends the existing preview and native suites through HTTP. The additional tests cover session compatibility, reset and code replay, gateway authentication, sharing, account isolation and legacy workspace data. Test credentials are random and local. These tests use a local SQLite directory and a loopback mail fixture on port 18190. They do not send real mail or contact the private Blob store. The [bootstrap SQL](src/main/resources/bootstrap.sql) is for a new empty test database only. The JAR performs no automatic production DDL migration.
 
 ## Uppcoder Spark candidate
 
@@ -72,7 +74,25 @@ Use the existing [Render service](https://dashboard.render.com/web/srv-dcqjlehks
 | GMAIL_USER, GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN | Render | The Gmail sender and a Google Desktop client authorized with the gmail.send scope. |
 | DL_OTP_SECRET | Render | Keep the original proof key if available. Otherwise generate an independent random secret of at least 32 bytes and allow outstanding codes to expire before switching. |
 
-### Authorizing the sender
+### Direct Gmail SMTP for Uppcoder
+
+Set these in the private settings of the Spring service. The browser and Vercel frontend never need the new mail credentials.
+
+| Variable | Value |
+| --- | --- |
+| `DL_MAIL_TRANSPORT` | `smtp` |
+| `GMAIL_USER` | Full sender address |
+| `GMAIL_APP_PASSWORD` | A dedicated [Google app password](https://myaccount.google.com/apppasswords) for this deployment. Spaces between groups are accepted. Keep the existing sender credential active for rollback. |
+| `GMAIL_SMTP_PORT` | Optional. Default `465` uses implicit TLS. Set `587` only if the host allows that port and Gmail STARTTLS is available. |
+| `DL_OTP_SECRET` | Independent code proof key. See the deployment table for cutover. |
+
+No OAuth client, Gmail API enablement or Google Cloud billing setup is needed for this transport. Google requires [two-step verification and an eligible account](https://support.google.com/accounts/answer/185833). A dedicated sender mailbox limits exposure because app passwords have broader access than send-only OAuth. Never use an account password. Do not put credentials in Git, a ZIP, a command line or a support message.
+
+Before putting credentials on a host, verify the [Gmail SMTP endpoint](https://developers.google.com/workspace/gmail/imap/imap-smtp) is reachable from that host. With OpenSSL, use `openssl s_client -connect smtp.gmail.com:465 -servername smtp.gmail.com -verify_hostname smtp.gmail.com -verify_return_error -brief </dev/null`. For port 587 add `-starttls smtp` and change the port. Check the certificate result, then test signup and reset using an authorized mailbox in staging. Never retry a possibly delivered message through a different transport. The application invalidates rejected codes.
+
+### Optional Gmail API transport
+
+The existing HTTPS configuration remains available with `DL_MAIL_TRANSPORT=gmail-api` (default). Use this on hosts that block outbound SMTP. Only this transport needs the following OAuth setup.
 
 1. Enable [Gmail API](https://console.cloud.google.com/apis/library/gmail.googleapis.com) in a DeleteLens project. Configure the [OAuth audience](https://console.cloud.google.com/auth/audience) for the sender. External apps in Testing receive [seven-day refresh tokens](https://developers.google.com/identity/protocols/oauth2#expiration) for this scope. Arrange production status before long-term use.
 2. Create a [Desktop app client](https://console.cloud.google.com/auth/clients). Save the downloaded file outside the repository as `Downloads/deletelens-gmail.json`.

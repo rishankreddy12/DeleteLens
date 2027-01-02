@@ -17,6 +17,10 @@ final class DeploymentSettings {
         env.containsKey("VERCEL") ||
         !"http://127.0.0.1:18189".equals(env.get("DL_ORIGIN")) ||
         !"fixture".equals(env.get("GMAIL_CLIENT_ID")) ||
+        !"fixture".equals(env.get("GMAIL_CLIENT_SECRET")) ||
+        !"fixture".equals(env.get("GMAIL_REFRESH_TOKEN")) ||
+        !"sender@example.test".equals(env.get("GMAIL_USER")) ||
+        !env.getOrDefault("GMAIL_APP_PASSWORD", "").isBlank() ||
         !env.getOrDefault("BLOB_READ_WRITE_TOKEN", "").isBlank() ||
         !"127.0.0.1".equals(
           Secrets.uri(env.get("DATABASE_URL"), "postgres(ql)?").getHost()
@@ -45,13 +49,9 @@ final class DeploymentSettings {
     ) throw new IllegalStateException(
       "Use separate gateway and OTP secrets of at least 32 characters"
     );
-    for (String key : new String[] {
-      "GMAIL_USER",
-      "GMAIL_CLIENT_ID",
-      "GMAIL_CLIENT_SECRET",
-      "GMAIL_REFRESH_TOKEN",
-    })
-      required(env, key);
+    if (!GmailDelivery.configured(env)) throw new IllegalStateException(
+      "Check the selected mail transport and its credentials"
+    );
 
     // The portable release pins both targets separately from credentials.
     // A provider-injected DATABASE_URL must never silently select a fresh database.

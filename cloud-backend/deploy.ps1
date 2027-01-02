@@ -28,7 +28,7 @@ try {
       '--region=asia-southeast1','--min-instances=0','--max-instances=2','--concurrency=8',
       '--cpu=1','--memory=2Gi','--no-cpu-throttling','--timeout=100','--allow-unauthenticated',
       "--service-account=$Identity","--set-secrets=$($bindings -join ',')",
-      '--set-env-vars=DL_ORIGIN=https://deletelens.vercel.app')
+      '--set-env-vars=DL_ORIGIN=https://deletelens.vercel.app,DL_MAIL_TRANSPORT=smtp')
     gcloud.cmd @options
     if($LASTEXITCODE){throw 'Cloud Run deployment failed'}
 }finally{Pop-Location}

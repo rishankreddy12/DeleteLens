@@ -38,7 +38,7 @@ class Accounts {
     this.gmail = gmail;
     if (
       db.source.getJdbcUrl() != null && !canDeliver()
-    ) throw new IllegalStateException("Gmail OAuth and OTP settings required");
+    ) throw new IllegalStateException("Email and OTP settings required");
     this.db = db;
     this.engine = engine;
     this.tasks = tasks;
@@ -142,7 +142,7 @@ class Accounts {
 
   private boolean canDeliver() {
     return (
-      gmail.configured() &&
+      GmailDelivery.configured(System.getenv()) &&
       System.getenv().getOrDefault("DL_OTP_SECRET", "").length() >= 32
     );
   }

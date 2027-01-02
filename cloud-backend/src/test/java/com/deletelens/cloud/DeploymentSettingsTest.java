@@ -91,4 +91,56 @@ class DeploymentSettingsTest {
       DeploymentSettings.validate(env)
     );
   }
+
+  @Test
+  void smtpNeedsOnlyAnAppPasswordAndAnEncryptedPort() {
+    var env = staging();
+    env
+      .keySet()
+      .removeAll(
+        List.of("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_REFRESH_TOKEN")
+      );
+    env.put("DL_MAIL_TRANSPORT", "smtp");
+    assertThrows(IllegalStateException.class, () ->
+      DeploymentSettings.validate(env)
+    );
+    env.put("GMAIL_APP_PASSWORD", "abcd efgh ijkl mnop");
+    assertDoesNotThrow(() -> DeploymentSettings.validate(env));
+    env.put("GMAIL_SMTP_PORT", "587");
+    assertDoesNotThrow(() -> DeploymentSettings.validate(env));
+    for (String key : List.of(
+      "GMAIL_USER",
+      "GMAIL_APP_PASSWORD",
+      "DL_MAIL_TRANSPORT",
+      "GMAIL_SMTP_PORT"
+    )) {
+      var invalid = new HashMap<>(env);
+      invalid.put(key, "invalid");
+      assertThrows(IllegalStateException.class, () ->
+        DeploymentSettings.validate(invalid)
+      );
+    }
+  }
+
+  @Test
+  void smtpAuthenticatesOnlyOverVerifiedTls() {
+    for (int port : List.of(465, 587)) {
+      var settings = GmailDelivery.smtpSettings(port);
+      assertEquals("true", settings.getProperty("mail.smtp.auth"));
+      assertEquals(
+        "true",
+        settings.getProperty("mail.smtp.ssl.checkserveridentity")
+      );
+      assertEquals(
+        "true",
+        settings.getProperty(
+          port == 465 ? "mail.smtp.ssl.enable" : "mail.smtp.starttls.required"
+        )
+      );
+      assertNull(settings.getProperty("mail.smtp.ssl.trust"));
+    }
+    assertThrows(IllegalArgumentException.class, () ->
+      GmailDelivery.smtpSettings(25)
+    );
+  }
 }
